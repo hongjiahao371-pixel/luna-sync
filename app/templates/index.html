@@ -33,7 +33,9 @@ label{display:inline-flex;align-items:center;gap:7px;color:inherit;cursor:pointe
 ::-webkit-scrollbar-track{background:transparent}
 /* ---------- app bar ---------- */
 .appbar{background:rgba(255,255,255,.92);border-bottom:1px solid rgba(255,255,255,.75);box-shadow:0 8px 24px -14px rgba(31,44,67,.18);position:sticky;top:0;z-index:5}
-.appbar-inner{display:flex;align-items:center;gap:14px;height:56px;padding:0 20px}
+/* 顶栏按内容换行（2026-12-07）：以前固定一行 56px、不换行。英文界面三段合计约 1385px、中文约 1041px，窗口比这窄时
+   状态标签互相重叠、整页被撑宽（英文 1280/1100 宽整页右侧被切掉；中文 920～980 也会超 8～38px）。现在放不下时按钮组整体换到第二行靠右 */
+.appbar-inner{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px;min-height:56px;padding:6px 20px}
 .brand{display:flex;align-items:center;gap:10px;min-width:0;color:var(--ink)}
 .logo{width:32px;height:32px;border-radius:9px;background:linear-gradient(180deg,#33404e,#202a35);color:#fff;display:grid;place-items:center;font-weight:600;font-size:15px;flex:none;box-shadow:0 4px 10px -3px rgba(31,44,67,.5),inset 0 1px 0 rgba(255,255,255,.18)}
 .brand h1{font-size:15px;margin:0;font-weight:600;letter-spacing:-.2px;white-space:nowrap}
@@ -202,7 +204,7 @@ td.muted{color:var(--muted);font-size:12.5px}
 .sem-card .sem-score{position:absolute;top:8px;right:8px;background:rgba(47,111,214,.9);color:#fff;font-size:11px;border-radius:999px;padding:1px 8px}
 .dropdown{position:relative;display:inline-block}
 .dropdown-menu{position:absolute;top:calc(100% + 6px);right:0;min-width:172px;background:#fff;border:1px solid var(--line);
-  border-radius:10px;box-shadow:0 16px 40px rgba(16,24,40,.18);padding:6px;z-index:180;display:none}
+  border-radius:10px;box-shadow:0 16px 40px rgba(16,24,40,.18);padding:6px;z-index:180;display:none;overflow-y:auto;overscroll-behavior:contain}
 .dropdown-menu .menu-item{display:block;width:100%;text-align:left;background:transparent;color:var(--ink);
   border:none;box-shadow:none;height:34px;padding:0 12px;border-radius:7px;font-weight:400}
 .dropdown-menu .menu-item:hover{background:rgba(38,49,64,.07);color:var(--ink)}
@@ -474,11 +476,14 @@ td.muted{color:var(--muted);font-size:12.5px}
 .albumbar{display:flex;gap:8px;align-items:center;padding:10px 20px;border-bottom:1px solid rgba(31,44,67,.07);flex-wrap:wrap}
 .albumbar .alabel{color:var(--muted);font-size:12.5px;font-weight:500}
 .albumbar select{height:32px;max-width:280px}
+.daily-group{display:inline-flex;align-items:center;gap:6px;flex:none}
 .as-panel{width:min(1000px,94vw);max-height:86vh;background:rgba(255,255,255,.97);border:1px solid rgba(255,255,255,.95);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:12px;box-shadow:0 30px 80px rgba(16,26,38,.4)}
 .as-panel h3{margin:0;font-size:16px;font-weight:600;color:var(--ink)}
 #asProg{display:flex;gap:10px;align-items:center}
 #asProg .bar{flex:1;margin-top:0}
-.as-results{flex:1;min-height:120px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;align-content:start}
+/* grid-auto-rows:max-content：每行保持内容高度，放不下就滚动。卡片带「溢出隐藏」，网格在容器不够高时会把这种卡片压得比内容还矮——
+   「添加照片到项目」「自动选片」结果里卡片下面的文件名整行被挤掉（素材越多行数越多压得越扁，手机宽度下压掉 68px；2026-12-07 巡检发现） */
+.as-results{flex:1;min-height:120px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:max-content;gap:10px;align-content:start}
 .as-card{position:relative;border-radius:8px;overflow:hidden;background:rgba(38,49,64,.05);cursor:pointer;border:2px solid transparent}
 .as-card img{width:100%;height:100px;object-fit:cover;display:block}
 .as-card .as-score{position:absolute;top:6px;left:6px;background:rgba(38,49,64,.85);color:#fff;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700}
@@ -822,8 +827,10 @@ td.muted{color:var(--muted);font-size:12.5px}
         <button id="bAutoSelect" class="primary">自动选片</button>
         <button id="bAutoCut" class="primary">自动剪辑</button>
         <span class="vdiv2"></span>
-        <label class="daily-toggle"><input type="checkbox" id="dailyBest"> 每日精选</label>
-        <input id="dailyTime" type="time" value="03:00" style="width:104px;height:32px" title="每日精选执行时间">
+        <span class="daily-group"><!-- 勾选框和时间框绑在一起：工具栏折行时不会被拆到两行（2026-12-07） -->
+          <label class="daily-toggle"><input type="checkbox" id="dailyBest"> 每日精选</label>
+          <input id="dailyTime" type="time" value="03:00" style="width:104px;height:32px" title="每日精选执行时间">
+        </span>
         <div class="dropdown">
           <button id="bTools" class="tonal">工具 ▾</button>
           <div class="dropdown-menu" id="toolsMenu" style="display:none">
@@ -1600,15 +1607,29 @@ function closeMenus(){var m1=$('toolsMenu'),m2=$('moreMenu');if(m1)m1.style.disp
 // 下拉菜单默认贴着按钮右缘往左展开。按钮落在行的最左边时（1920 宽的窗口里「更多 ▾」就是这样），
 // 菜单会伸出面板的左缘、被面板的「溢出隐藏」裁掉一半：只看得见一小块空白，菜单项看不见也点不到——
 // 「回收站」「重复清理」等入口因此点不到（2026-12-06 录介绍视频时发现）。打开时量一下，伸出去了就改成左对齐。
+// 纵向同理：窗口矮、工具栏折成好几行时菜单底部会伸出面板（2026-12-07 多分辨率巡检发现），打开时也量一下。
 function fitDropdown(menu){
   if(!menu)return;
-  menu.style.left='';menu.style.right='';
+  menu.style.left='';menu.style.right='';menu.style.top='';menu.style.bottom='';menu.style.maxHeight='';
   var box=menu.parentElement;                 // 向上找到会裁掉它的那一级：横向溢出不是 visible 的最近祖先
   while(box&&box!==document.body){if(getComputedStyle(box).overflowX!=='visible')break;box=box.parentElement}
-  if(!box||box===document.body)return;
-  var m=menu.getBoundingClientRect(),r=box.getBoundingClientRect();
-  if(m.left<r.left){menu.style.left='0';menu.style.right='auto';m=menu.getBoundingClientRect()}
-  if(m.right>r.right){menu.style.left='auto';menu.style.right='0'}
+  if(box&&box!==document.body){
+    var m=menu.getBoundingClientRect(),r=box.getBoundingClientRect();
+    if(m.left<r.left){menu.style.left='0';menu.style.right='auto';m=menu.getBoundingClientRect()}
+    if(m.right>r.right){menu.style.left='auto';menu.style.right='0'}
+  }
+  // 纵向（2026-12-07）：窗口矮、工具栏又折成好几行时，菜单底部会伸出面板被裁掉（1100×700 下「工具 ▾」最后一项露不全）。
+  // 上面放得下就往上弹；放不下就整体上移到贴着面板底边
+  var by=menu.parentElement;while(by&&by!==document.body){if(getComputedStyle(by).overflowY!=='visible')break;by=by.parentElement}
+  if(!by||by===document.body)return;
+  var rb=by.getBoundingClientRect(),bt=menu.parentElement.getBoundingClientRect();
+  m=menu.getBoundingClientRect();
+  if(m.bottom>rb.bottom-8){
+    // 比面板还高（选中已保存的项目后「工具 ▾」有十几项、窗口又矮）：限高到面板的高度，菜单里面滚动
+    if(m.height>rb.height-16){menu.style.maxHeight=Math.round(rb.height-16)+'px';m=menu.getBoundingClientRect()}
+    if(bt.top-m.height-14>=rb.top){menu.style.top='auto';menu.style.bottom='calc(100% + 6px)'}
+    else menu.style.top=Math.max(rb.top-bt.top+8,rb.bottom-8-m.height-bt.top)+'px';
+  }
 }
 (function(){
   var bt=$('bTools'),tm=$('toolsMenu'),bm=$('bMore'),mm=$('moreMenu');
