@@ -35,37 +35,39 @@ zh-CN:
 26. 修复：窗口较宽（1920 像素）时「更多 ▾」菜单伸出面板被裁掉一半，「回收站」等入口点不到；现在菜单会自动挪到面板里面。另外剪辑工作台导出、自动剪辑、视频拼接完成后，本地素材库会自己刷新，新成片马上出现在列表里
 27. 修复：「重复清理」面板里，每张缩略图下面的文件名和「保留 / 重复」标记被裁掉看不到；现在都显示出来，并加上所在文件夹（鼠标悬停可看完整路径），同名的副本也能分清
 28. 修复：开着自动同步时，如果相机网络是通的但读取文件列表失败（相机出错、或相机地址被别的设备占用），日志面板每 12 秒就被同样三行提示刷屏、相机状态灯不停闪烁。现在失败后会逐步拉长重试间隔（30 秒到 10 分钟），同样的失败 5 分钟内只记一次；手动扫描照常每次都记
+29. 修复：窗口不够宽时顶栏放不下（英文界面约 1390 像素宽以下、中文约 1040 以下），状态标签互相重叠，更窄时整页被撑宽、右侧被切掉——现在按钮组自动换到第二行；「添加照片到项目」里的卡片在窗口较矮或较窄时被压扁、文件名被挤掉——现在保持完整高度，放不下可以滚动；「工具 ▾」菜单在较矮的窗口里底部被面板裁掉——现在收在面板里，菜单项多时在菜单内滚动
 
 en-US:
 
-1. New Edit Studio: pick media from the synced library onto a multi-track timeline — drag to rearrange, split, trim, ripple delete and speed, freeze frame, picture-in-picture, detach audio, undo/redo, shortcuts
+1. New Edit Studio: pick media from the synced library onto a multi-track timeline — drag to rearrange, split, trim, ripple delete and speed, picture-in-picture, detach audio, undo/redo, shortcuts
 2. AI auto-captions: on-device speech recognition turns speech into timeline captions (offline model bundled; model size and language selectable)
-3. AI portrait cut-out and stabilization: remove the background behind a person (model bundled; shows in the exported video, not the preview) and remove camera shake
+3. AI portrait cut-out and stabilization: remove the background behind a person (model bundled; visible in exports, not the preview) and remove camera shake
 4. Keyframes for scale, position, rotation, opacity and volume
 5. 128 built-in effects, transitions, filters and audio effects — stackable, each adjustable or removable
 6. Text titles: font, size, weight, color, stroke, shadow, background, alignment
 7. Multiple projects: projects are stored on the NAS and the last one is restored after a restart
 8. Export at 480p–4K with a quality setting; results go to the "剪辑" (Edits) folder in the media directory
-9. Faster 4K preview: low-res proxies are generated in the background, with thumbnail placeholders meanwhile; exports always use the original footage
+9. Faster 4K preview: low-res proxies are generated in the background (thumbnail placeholders meanwhile); exports always use the original footage
 10. Video joining now renders offline with the open-source Concat engine for more precise joins and trims
 11. Layout adapts to narrow windows and phone widths
-12. New Tools ▸ AI settings: enter the two service addresses AI search uses right in the app (optional, off by default; addresses are yours to provide)
-13. The Edit Studio and the log panel now come in English too, following the top-bar language switch
-14. New Trash entry in the More menu: trashed files can be restored (kept 7 days), deleted forever, or the trash emptied
-15. Fixes: a few dialog titles showed internal key names (tagTitle / asDone / exportZipped), and the empty-trash confirmation showed English in the Chinese UI
-16. Switching projects now shows "Opening…" and briefly disables the project list, so a slow open no longer looks frozen
-17. Fix: applying or removing two effects in quick succession could undo the first one. Edits now run in order; while a command is pending, its chain item is dimmed and the top bar shows "Working…"
-18. Fix: filmstrip thumbnails for 4K camera clips (timeline strips and the library's hover preview) took very long and maxed out the processor. Only keyframes are read now, so they finish within seconds; an error on one clip no longer affects others
-19. Fix: auto-cut analysis of long 4K clips was so slow that clips over ten minutes were skipped entirely. Long clips are now analyzed from keyframes — about a hundred times faster
-20. Fix: saved photo projects were missing from the album list after a reload or on another device (never lost, just not loaded). Also, with the camera not connected the local library stayed empty for a second or two; local files and projects now show without waiting for it
-21. In the English UI, exports are named `Edit-<date>-<time>.mp4` (`Auto-Edit-…` for auto-cut); the Chinese UI is unchanged
-22. Fix: when the app was stopped during an export (upgrade, restart), unfinished files stayed on disk and took up space (2 GB+ in one case). They are now cleaned up at startup. An export that had finished but was never moved into the Edits folder is placed there automatically, unless an identical copy already exists
-23. Fix: an auto-cut or join interrupted by an error or by the app being stopped left a broken, unopenable video. Results are now written to a temporary file and renamed only once complete. An Edit Studio export that finished but could not be placed in the library (no space left, say) is placed there on the next start
-24. Fix: when the Edit Studio could not be opened because the network was down or the service was restarting, the screen said "Edit engine unavailable: Failed to fetch"; it now says the service could not be reached and to retry shortly. Also fixed: in the English UI, the reason after the colon in some messages was still Chinese
-25. Fix: after an upgrade or restart, first opening a project with longer clips took 50+ seconds with every edit waiting. Checking whether preview proxies were still usable decoded long clips in full; it now takes under two seconds whatever the clip length
-26. Fix: in wide windows (1920 px) the "More ▾" menu stuck out of the panel and was cut in half, so entries such as Trash could not be clicked; it now stays inside. The local library also refreshes itself after an export, auto-cut or join finishes
-27. Fix: in Duplicate cleanup, the file name and the Keep/Duplicate label under each thumbnail were cut off. They now show, with each file's folder (hover for the full path), so same-named copies can be told apart
-28. Fix: with auto sync on, a camera that answered but could not list its files filled the log with the same lines every 12 seconds and made the status light blink. Retries now back off (30 s to 10 min) and repeat failures are logged once per 5 min; manual scans log every time
+12. New Tools ▸ AI settings: enter the two service addresses AI search uses in the app (optional, off by default; you provide the addresses)
+13. The Edit Studio and log panel now come in English too, following the top-bar language switch
+14. New Trash entry in the More menu: trashed files can be restored (kept 7 days), deleted forever, or emptied
+15. Fixes: some dialog titles showed internal key names (tagTitle / asDone / exportZipped); the empty-trash confirmation showed English in the Chinese UI
+16. Switching projects shows "Opening…" and briefly disables the project list, so a slow open no longer looks frozen
+17. Fix: applying or removing two effects in quick succession could undo the first one. Edits now run in order; while one is pending its chain item is dimmed and the top bar shows "Working…"
+18. Fix: filmstrip thumbnails for 4K camera clips (timeline strips and hover preview) took very long and maxed out the processor. Only keyframes are read now, finishing within seconds; an error on one clip no longer affects others
+19. Fix: auto-cut analysis of long 4K clips was so slow that clips over ten minutes were skipped. Long clips are now analyzed from keyframes — about a hundred times faster
+20. Fix: saved photo projects were missing from the album list after a reload or on another device. Also, with the camera not connected the local library stayed empty for a second or two; local files and projects now show at once
+21. In the English UI, exports are named `Edit-<date>-<time>.mp4` (`Auto-Edit-…` for auto-cut); Chinese UI unchanged
+22. Fix: when the app was stopped during an export (upgrade, restart), unfinished files stayed on disk and took up space; they are now cleaned up at startup. An export that had finished but was never moved into the Edits folder is placed there automatically unless an identical copy already exists
+23. Fix: an auto-cut or join interrupted by an error or by the app being stopped left a broken video. Results are now written to a temporary file and renamed only once complete. An Edit Studio export that finished but could not be placed in the library (no space, say) is placed there on the next start
+24. Fix: when the Edit Studio could not be opened because the network was down or the service was restarting, it said "Edit engine unavailable: Failed to fetch"; it now says the service could not be reached, retry shortly. Also: in the English UI, the reason after the colon in some messages was still Chinese
+25. Fix: after an upgrade or restart, first opening a project with longer clips took 50+ seconds with every edit waiting: checking preview proxies decoded long clips in full. Now under two seconds whatever the clip length
+26. Fix: in wide windows (1920 px) the "More ▾" menu stuck out of the panel and was cut in half, so entries like Trash could not be clicked; it now stays inside. The local library also refreshes itself after an export, auto-cut or join
+27. Fix: in Duplicate cleanup, the file name and Keep/Duplicate label under each thumbnail were cut off. They now show, with each file's folder (hover for the full path), so same-named copies can be told apart
+28. Fix: with auto sync on, a camera that answered but could not list its files flooded the log every 12 seconds and made the status light blink. Retries now back off (30 s to 10 min) and a repeat failure is logged once per 5 min; manual scans log every time
+29. Fixes for narrow or short windows: the top bar now wraps instead of squeezing status pills or overflowing the page (it needed about 1390 px in English, 1040 px in Chinese); Add photos cards are no longer squashed (file names were hidden); a tall Tools menu stays inside the panel and scrolls
 
 ## v1.1.0 (build 43) · 素材整理与 AI 能力 / Media tools & AI
 
