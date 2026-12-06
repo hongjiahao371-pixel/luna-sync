@@ -1,0 +1,32 @@
+# 第三方组件与许可证 / Third-Party Notices
+
+Luna Sync 自身以 MIT License 发布。应用镜像（含应用商店安装包）另外打包了下列开源组件与模型，
+它们是各自独立的程序或数据文件，按各自许可证分发；完整许可证原文见各项目主页。
+
+Luna Sync itself is released under the MIT License. The application image (including the store package)
+also bundles the open-source components and models listed below. They are separate programs or data
+files distributed under their own licenses; see each project page for the full license text.
+
+| 组件 / Component | 版本 / Version | 用途 / Purpose | 许可证 / License | 来源 / Source |
+| --- | --- | --- | --- | --- |
+| FFmpeg | 6.1.1（Ubuntu 24.04 软件包，`--enable-gpl` 构建） | 缩略图、预览代理、转码、成片封装 / thumbnails, preview proxies, transcoding, muxing | GPL-2.0-or-later | https://ffmpeg.org · 源码 Source: http://archive.ubuntu.com/ubuntu（`ffmpeg` 源码包 / source package） |
+| Concat | 0.2.9 | 剪辑与拼接的渲染引擎（独立进程）/ rendering engine for the Edit Studio and joining studio (separate process) | MPL-2.0 | https://github.com/jub0t/concat |
+| Concat 自带的运行库 / libraries bundled with Concat | — | libav*（FFmpeg 8）、ggml、onnxruntime 等 / libav* (FFmpeg 8), ggml, onnxruntime, etc. | 随上游发行包，含 LGPL-2.1+ / GPL / MIT 组件 / as shipped upstream: LGPL-2.1+ / GPL / MIT components | https://github.com/jub0t/concat（发行页与源码 / releases and source） |
+| faster-whisper | 1.2.1 | AI 字幕的语音识别 / speech recognition for AI captions | MIT | https://github.com/SYSTRAN/faster-whisper |
+| Whisper `base` 模型（CTranslate2 格式）/ Whisper `base` model (CTranslate2 format) | — | 离线语音识别模型 / offline speech-recognition model | MIT | https://huggingface.co/Systran/faster-whisper-base（权重来自 / weights from https://github.com/openai/whisper，MIT） |
+| CTranslate2 | 4.7.1 | 语音识别推理 / speech-recognition inference | MIT | https://github.com/OpenNMT/CTranslate2 |
+| PyAV | 15.1.0 | 音频解码（配合 faster-whisper）/ audio decoding | BSD-3-Clause | https://github.com/PyAV-Org/PyAV |
+| RobustVideoMatting 模型 `rvm_mobilenetv3.onnx` | — | AI 人像抠像 / AI portrait cut-out | GPL-3.0 | https://github.com/PeterL1n/RobustVideoMatting |
+| onnxruntime | 1.32.0 | 抠像模型推理 / cut-out model inference | MIT | https://github.com/microsoft/onnxruntime |
+| Flask | 3.0.2 | Web 界面 / web interface | BSD-3-Clause | https://flask.palletsprojects.com |
+| Pillow | 10.2.0 | 图像处理 / image processing | HPND | https://python-pillow.org |
+| NumPy | 2.5.4 | 数值计算 / numerics | BSD-3-Clause | https://numpy.org |
+| huggingface_hub | 0.36.2 | 模型下载 / model download | Apache-2.0 | https://github.com/huggingface/huggingface_hub |
+| tokenizers | 0.22.2 | 分词（配合 faster-whisper）/ tokenization | Apache-2.0 | https://github.com/huggingface/tokenizers |
+| Vulkan Loader、Mesa（lavapipe）/ Vulkan Loader, Mesa (lavapipe) | Ubuntu 24.04 软件包 / packages | 渲染引擎的无显卡软渲染 / software rendering for the engine when no GPU is present | Apache-2.0、MIT | http://archive.ubuntu.com/ubuntu |
+
+其余 Python 依赖与 Ubuntu 基础镜像中的系统程序同样按各自许可证分发，清单可在镜像内用
+`pip list` 与 `dpkg -l` 查看。
+
+The remaining Python dependencies and the system programs of the Ubuntu base image are likewise
+distributed under their respective licenses; they can be listed inside the image with `pip list` and `dpkg -l`.

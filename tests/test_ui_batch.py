@@ -6,6 +6,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 
@@ -116,6 +117,30 @@ class UiBatchTests(unittest.TestCase):
             'videos': [], 'photos': ['internal/p1.jpg', 'internal/p2.jpg'], 'duration': 15})
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.get_json()['ok'])
+
+    def test_autocut_output_name_follows_the_ui_language(self):
+        """自动剪辑的成片文件名也跟界面语言：请求里的 lang 原样交给后台任务"""
+        web_app = self.web_app
+        for _ in range(2000):                        # 上一个用例的后台任务可能还没渲染完：它占着位时会 409
+            with web_app.edit_job_lk:
+                if not web_app.EDIT['running']:
+                    break
+            time.sleep(0.01)
+        seen = []
+        orig = web_app._autocut_worker
+        web_app._autocut_worker = lambda *a: seen.append(a)
+        try:
+            for lang in ('en', 'zh'):
+                response = self.client.post('/api/autocut/start', json={
+                    'videos': [], 'photos': ['internal/p1.jpg'], 'lang': lang})
+                self.assertEqual(response.status_code, 200, response.get_json())
+            for _ in range(300):                     # 线程是异步起的，等它拿到参数
+                if len(seen) == 2:
+                    break
+                time.sleep(0.01)
+        finally:
+            web_app._autocut_worker = orig
+        self.assertEqual([a[4] for a in seen], ['en', 'zh'])
 
     def test_autocut_rejects_empty(self):
         self.assertEqual(self.client.post('/api/autocut/start', json={

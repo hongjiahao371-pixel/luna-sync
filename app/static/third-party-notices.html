@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Luna Sync · 第三方组件与许可证 / Third-Party Notices</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23263140'/%3E%3Cpath d='M42.5 13a21.5 21.5 0 1 0 8.6 36.4A17.5 17.5 0 0 1 42.5 13z' fill='%23f3e7c6'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:light;--ink:#172033;--muted:#667085;--line:#dce3ea;--bg:#f4f7f9}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:24px;margin:0 0 4px}
+h2{font-size:17px;margin:28px 0 8px}
+.sub{color:var(--muted);margin:0 0 18px}
+a{color:#176b58}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:#fff;font-size:13px}
+th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+th{background:#eef3f6;white-space:nowrap}
+td:last-child{word-break:break-all}
+.note{color:var(--muted);font-size:13px}
+[lang=en]{font-size:14px}
+</style>
+</head>
+<body>
+<main>
+  <h1>第三方组件与许可证</h1>
+  <p class="sub">Luna Sync 自身以 MIT License 发布。这里列出应用安装包里另外打包的开源组件与模型；它们按各自许可证分发，完整许可证原文见各项目主页。</p>
+  <div class="wrap">
+  <table>
+    <tr><th>组件</th><th>版本</th><th>用途</th><th>许可证</th><th>来源</th></tr>
+    <tr><td>FFmpeg</td><td>6.1.1（Ubuntu 24.04 软件包，<code>--enable-gpl</code> 构建）</td><td>缩略图、预览代理、转码、成片封装</td><td>GPL-2.0-or-later</td><td><a href="https://ffmpeg.org" target="_blank" rel="noopener">ffmpeg.org</a>；源码：<a href="http://archive.ubuntu.com/ubuntu" target="_blank" rel="noopener">archive.ubuntu.com</a> 的 <code>ffmpeg</code> 源码包</td></tr>
+    <tr><td>Concat</td><td>0.2.9</td><td>剪辑与拼接的渲染引擎（独立进程）</td><td>MPL-2.0</td><td><a href="https://github.com/jub0t/concat" target="_blank" rel="noopener">github.com/jub0t/concat</a></td></tr>
+    <tr><td>Concat 自带的运行库</td><td>—</td><td>libav*（FFmpeg 8）、ggml、onnxruntime 等</td><td>随上游发行包，含 LGPL-2.1+ / GPL / MIT 组件</td><td><a href="https://github.com/jub0t/concat" target="_blank" rel="noopener">github.com/jub0t/concat</a>（发行页与源码）</td></tr>
+    <tr><td>faster-whisper</td><td>1.2.1</td><td>AI 字幕的语音识别</td><td>MIT</td><td><a href="https://github.com/SYSTRAN/faster-whisper" target="_blank" rel="noopener">github.com/SYSTRAN/faster-whisper</a></td></tr>
+    <tr><td>Whisper <code>base</code> 模型（CTranslate2 格式）</td><td>—</td><td>离线语音识别模型</td><td>MIT</td><td><a href="https://huggingface.co/Systran/faster-whisper-base" target="_blank" rel="noopener">huggingface.co/Systran/faster-whisper-base</a>（权重来自 <a href="https://github.com/openai/whisper" target="_blank" rel="noopener">openai/whisper</a>，MIT）</td></tr>
+    <tr><td>CTranslate2</td><td>4.7.1</td><td>语音识别推理</td><td>MIT</td><td><a href="https://github.com/OpenNMT/CTranslate2" target="_blank" rel="noopener">github.com/OpenNMT/CTranslate2</a></td></tr>
+    <tr><td>PyAV</td><td>15.1.0</td><td>音频解码（配合 faster-whisper）</td><td>BSD-3-Clause</td><td><a href="https://github.com/PyAV-Org/PyAV" target="_blank" rel="noopener">github.com/PyAV-Org/PyAV</a></td></tr>
+    <tr><td>RobustVideoMatting 模型 <code>rvm_mobilenetv3.onnx</code></td><td>—</td><td>AI 人像抠像</td><td>GPL-3.0</td><td><a href="https://github.com/PeterL1n/RobustVideoMatting" target="_blank" rel="noopener">github.com/PeterL1n/RobustVideoMatting</a></td></tr>
+    <tr><td>onnxruntime</td><td>1.32.0</td><td>抠像模型推理</td><td>MIT</td><td><a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">github.com/microsoft/onnxruntime</a></td></tr>
+    <tr><td>Flask</td><td>3.0.2</td><td>Web 界面</td><td>BSD-3-Clause</td><td><a href="https://flask.palletsprojects.com" target="_blank" rel="noopener">flask.palletsprojects.com</a></td></tr>
+    <tr><td>Pillow</td><td>10.2.0</td><td>图像处理</td><td>HPND</td><td><a href="https://python-pillow.org" target="_blank" rel="noopener">python-pillow.org</a></td></tr>
+    <tr><td>NumPy</td><td>2.5.4</td><td>数值计算</td><td>BSD-3-Clause</td><td><a href="https://numpy.org" target="_blank" rel="noopener">numpy.org</a></td></tr>
+    <tr><td>huggingface_hub</td><td>0.36.2</td><td>模型下载</td><td>Apache-2.0</td><td><a href="https://github.com/huggingface/huggingface_hub" target="_blank" rel="noopener">github.com/huggingface/huggingface_hub</a></td></tr>
+    <tr><td>tokenizers</td><td>0.22.2</td><td>分词（配合 faster-whisper）</td><td>Apache-2.0</td><td><a href="https://github.com/huggingface/tokenizers" target="_blank" rel="noopener">github.com/huggingface/tokenizers</a></td></tr>
+    <tr><td>Vulkan Loader、Mesa（lavapipe）</td><td>Ubuntu 24.04 软件包</td><td>渲染引擎在无显卡时的软件渲染</td><td>Apache-2.0、MIT</td><td><a href="http://archive.ubuntu.com/ubuntu" target="_blank" rel="noopener">archive.ubuntu.com</a></td></tr>
+  </table>
+  </div>
+  <p class="note">其余 Python 依赖与 Ubuntu 基础镜像中的系统程序同样按各自许可证分发，清单可在镜像内用 <code>pip list</code> 与 <code>dpkg -l</code> 查看。</p>
+
+  <section lang="en">
+    <h2>Third-Party Notices</h2>
+    <p>Luna Sync itself is released under the MIT License. The table above lists the open-source components and models additionally bundled in the application package; they are separate programs or data files distributed under their own licenses — see each project page for the full license text. In short: FFmpeg 6.1.1 (GPL-2.0-or-later, Ubuntu build), Concat 0.2.9 rendering engine (MPL-2.0) with the libraries it ships, faster-whisper 1.2.1 / CTranslate2 4.7.1 / PyAV 15.1.0 (MIT, MIT, BSD-3-Clause) and the Whisper <code>base</code> model (MIT) for on-device speech recognition, the RobustVideoMatting <code>rvm_mobilenetv3.onnx</code> model (GPL-3.0) with onnxruntime 1.32.0 (MIT) for portrait cut-out, Flask 3.0.2 (BSD-3-Clause), Pillow 10.2.0 (HPND), NumPy 2.5.4 (BSD-3-Clause), huggingface_hub 0.36.2 and tokenizers 0.22.2 (Apache-2.0), and the Vulkan Loader / Mesa packages (Apache-2.0, MIT).</p>
+    <p class="note">The remaining Python dependencies and the system programs of the Ubuntu base image are likewise distributed under their respective licenses; they can be listed inside the image with <code>pip list</code> and <code>dpkg -l</code>.</p>
+  </section>
+</main>
+</body>
+</html>

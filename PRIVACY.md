@@ -1,6 +1,6 @@
 # Luna Sync 隐私政策 / Privacy Policy
 
-**生效及更新日期 / Effective and last updated: 2026-09-25（版本 / version 2026-09-25）**
+**生效及更新日期 / Effective and last updated: 2026-11-25（版本 / version 2026-11-25）**
 
 ## 0. 运营者信息 / Operator
 
@@ -17,12 +17,14 @@
 - 无线网卡状态和本地连接配置，例如相机网段地址。
 - 相机媒体目录，以及用户选择下载的照片、视频、动图和 LRV 文件。
 - 下载进度、自动同步设置、同意记录、缩略图和视频兼容预览缓存。
+- 使用剪辑工作台时：剪辑工程（时间轴编排、标题与字幕文本）、预览代理与缩略图拼图缓存。AI 字幕（语音识别）与 AI 人像抠像均使用应用内置的离线模型在本机完成，不需要联网，音频与画面不会被上传。
 
 - Web access password: set by you on first use, stored in the app state directory as a PBKDF2 hash for login verification; the plaintext is never saved.
 - Camera Wi-Fi SSID and password: **self-hosted deployments only**, stored encrypted. **The store-distributed version has fully removed the in-app Wi-Fi form and scanning feature and does not collect Wi-Fi information** — connect the camera in your system Wi-Fi settings instead.
 - Wireless adapter status and local connection settings, such as the camera subnet address.
 - Camera media listings and photos, videos, animated images, or LRV files selected for download.
 - Download progress, auto-sync settings, consent record, thumbnails, and compatible video preview cache.
+- When you use the Edit Studio: edit projects (timeline arrangement, title and caption text), preview proxies, and filmstrip caches. AI captions (speech recognition) and AI portrait cut-out run with offline models bundled in the app, on the device — nothing needs to go online and no audio or frames are uploaded.
 
 本应用不收集账号、手机号、精确位置、通讯录、支付信息，也不集成广告、分析或数据上报 SDK。
 
@@ -32,14 +34,14 @@ The app does not collect accounts, phone numbers, precise location, contacts, or
 
 - Wi-Fi 凭据仅用于在用户的局域网内连接用户选择的 Luna 相机。
 - 媒体目录仅用于展示、预览、筛选与增量备份。
-- 运行状态与缓存仅用于恢复任务和提升预览速度。
-- 上述信息仅在用户自己的设备和局域网内处理，不会发送给开发者或第三方。
+- 运行状态与缓存仅用于恢复任务和提升预览速度；剪辑工程、字幕与预览代理仅用于本地剪辑与预览。
+- 除第 4 节说明的「AI 搜索」可选项外，上述信息仅在用户自己的设备和局域网内处理，不会发送给开发者或第三方。
 - Web 管理界面默认以 HTTPS（TLS）加密传输，登录密码与 Wi-Fi 凭据仅在加密通道中传输。
 
 - Wi-Fi credentials are used only to connect to the selected Luna camera on the user's local network.
 - Media listings are used only for browsing, preview, filtering, and incremental backup.
-- Runtime state and cache are used only to resume tasks and improve preview speed.
-- This information is processed only on the user's device and local network and is not sent to the developer or third parties.
+- Runtime state and cache are used only to resume tasks and improve preview speed; edit projects, captions, and preview proxies are used only for local editing and preview.
+- Apart from the optional AI search described in section 4, this information is processed only on the user's device and local network and is not sent to the developer or third parties.
 - The web console is served over HTTPS (TLS) by default; the login password and Wi-Fi credentials are only transmitted through the encrypted channel.
 
 ## 3. 已收集个人信息清单 / List of Personal Information Collected
@@ -51,6 +53,7 @@ The app does not collect accounts, phone numbers, precise location, contacts, or
 | 相机媒体目录与文件列表 | 连接相机后扫描 | 展示、预览与增量同步 | 本机内存与状态文件 | 随应用数据清除 |
 | 已下载素材 | 用户主动下载或自动同步 | 本地备份与管理 | 用户指定目录 | 用户自主删除 |
 | 缩略图与预览缓存 | 浏览素材时生成 | 加速预览 | 本机缓存目录 | “清除缓存”、撤回授权或卸载 |
+| 剪辑工程与字幕 | 使用剪辑工作台 | 本地剪辑、AI 字幕与抠像 | 存本机状态目录；语音识别与抠像用内置离线模型在本机完成，不上传 | 删除工程、撤回授权或卸载 |
 | 运行设置与同意记录 | 用户操作与首次授权 | 恢复设置、合规记录 | 本机状态文件 | 清除应用数据或卸载 |
 
 | Type | Scenario | Purpose | Storage | Retention |
@@ -60,39 +63,46 @@ The app does not collect accounts, phone numbers, precise location, contacts, or
 | Camera media listings | Scan after connect | Browse, preview, sync | In memory + local state files | With app data |
 | Downloaded media | Manual download or auto-sync | Local backup | User-selected folder | User-managed |
 | Thumbnail/preview cache | Generated while browsing | Faster preview | Local cache dir | Until cleared, withdrawn, or uninstall |
+| Edit projects and captions | Using the Edit Studio | Local editing, AI captions and cut-out | Local state dir; speech recognition and cut-out run on the device with bundled offline models | Until the project is deleted, withdrawn, or uninstall |
 | Settings & consent record | User actions, first-run consent | Restore settings, compliance | Local state files | Until data cleared or uninstall |
 
 ## 4. 与第三方共享个人信息清单 / List of Third-Party Sharing
 
 **无 / None.** 本应用不向任何第三方共享、转让或公开披露个人信息；不集成广告、分析、统计或数据上报 SDK，不存在向开发者或云端上传用户数据的通道。
 
+需要说明的是，「AI 搜索」为可选功能且默认关闭：只有当您在「工具 ▸ AI 设置」中自行填写兼容 OpenAI 接口的服务地址并开启后，应用才会把素材的缩小图（最长边 768 像素）发送到**您自己配置的服务地址**，用于生成画面描述。应用不内置任何云端服务地址；是否启用、发送到哪里完全由您决定，请只填写您信任的服务。
+
 **None.** The app does not share, transfer, or disclose personal information to any third party, and integrates no advertising, analytics, statistics, or telemetry SDK — there is no channel that uploads user data to the developer or any cloud service.
+
+One optional exception, controlled entirely by you: AI semantic search is off by default. Only if you enter your own OpenAI-compatible service address under Tools ▸ AI settings and turn it on will the app send downscaled copies of your media (longest side 768 px) to the service you configured in order to generate descriptions. The app ships with no cloud service address of its own; whether to enable it and where data goes is your decision, so use a service you trust.
 
 ## 5. 保存位置与期限 / Storage and Retention
 
 - Wi-Fi 名称与密码经加密保存在应用状态目录，直至用户点击“清除记住”、撤回授权、清除应用数据或卸载应用。
 - 设置、同步状态与同意记录保留至用户清除应用状态数据或卸载应用。
 - 缩略图和转码预览保留至用户点击“清除缓存”、撤回授权、清除应用数据或卸载应用。
+- 剪辑工程、字幕与预览代理保留至用户删除工程、点击“清除缓存”、撤回授权、清除应用数据或卸载应用。
 - 已下载素材保存在安装时指定的目录，直至用户主动删除；卸载应用不会主动删除该外部素材目录。
 
 - Wi-Fi credentials remain encrypted in the app state directory until cleared, withdrawn, or until app data is removed.
 - Settings, sync state, and consent records remain until app state is cleared or the app is uninstalled.
 - Thumbnail and transcoded preview cache remains until cleared, withdrawn, or app data is removed.
+- Edit projects, captions, and preview proxies remain until the project is deleted, cache is cleared, consent is withdrawn, app data is removed, or the app is uninstalled.
 - Downloaded media remains in the chosen folder until the user deletes it. Uninstalling the app does not remove that external media folder.
 
 ## 6. 用户权利及行权途径 / Your Rights and How to Exercise Them
 
 - **访问**：应用内即可查看全部被处理的数据（素材库、下载记录、设置与缓存）。
 - **更正**：应用内可修改 Wi-Fi 配置（自部署版）与素材目录；访问密码可通过“撤回授权”后重新初始化。
-- **删除**：应用内可“清除记住的 Wi-Fi”“清除缓存”、删除素材或选片记录；卸载应用即删除全部应用状态数据（素材目录中的文件由用户自主管理）。
-- **撤销同意**：在应用内“隐私与协议”页面点击“撤回授权”，或通过联系方式提出。撤回后应用清除同意记录、Web 访问密码、登录会话、已保存的 Wi-Fi 凭据及缓存，回到首次使用状态并停止一切数据处理。
+- **删除**：应用内可“清除记住的 Wi-Fi”“清除缓存”、删除素材、选片记录或剪辑工程；卸载应用即删除全部应用状态数据（素材目录中的文件由用户自主管理）。
+- **撤销同意**：在应用内“隐私与协议”页面点击“撤回授权”，或通过联系方式提出。撤回后应用清除同意记录、Web 访问密码、登录会话、已保存的 Wi-Fi 凭据、选片/相册/剪辑记录、分享页及全部缓存（含 AI 整理索引），回到首次使用状态并停止一切数据处理。
 - **注销账号**：本应用无账号体系，无需注销；卸载应用即删除全部本地数据。
 - **响应时限**：通过下方渠道提出的请求，承诺 15 个工作日内答复。
 
 - **Access**: all processed data is visible inside the app.
 - **Correction**: Wi-Fi settings (self-hosted) and the media folder can be changed in-app; the access password can be reset by withdrawing consent.
-- **Deletion**: clear saved Wi-Fi, cache, media, and curation records in-app; uninstalling removes all app state (files in the media folder are user-managed).
-- **Withdrawal of consent**: use "Withdraw consent" on the in-app Privacy page or contact us. Withdrawing clears the consent record, web password, sessions, saved Wi-Fi credentials, and caches, returning the app to its first-run state and stopping all processing.
+- **Deletion**: clear saved Wi-Fi, cache, media, curation records, or edit projects in-app; uninstalling removes all app state (files in the media folder are user-managed).
+- **Withdrawal of consent**: use "Withdraw consent" on the in-app Privacy page or contact us. Withdrawing clears the consent record, web password, sessions, saved Wi-Fi credentials, curation and edit records, share pages, and all caches (including AI indexes), returning the app to its first-run state and stopping all processing.
 - **Account deletion**: not applicable — no account system; uninstalling deletes all local data.
 - **Response time**: requests via the channels below are answered within 15 business days.
 
@@ -116,9 +126,9 @@ The app is a camera media backup tool for general users. It is not directed at c
 
 ## 10. 第三方组件 / Third-Party Components
 
-应用使用 Docker、Flask、Pillow、ffmpeg 等开源组件。组件受各自开源许可证约束；本应用不会借助这些组件主动将用户信息发送到外部服务。
+应用使用 Flask、Pillow、ffmpeg、Concat 剪辑引擎（MPL-2.0）、faster-whisper / CTranslate2 语音识别（MIT）、RobustVideoMatting 人像抠像模型（GPL-3.0）等开源组件与模型，完整清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。组件受各自开源许可证约束；本应用不会借助这些组件主动将用户信息发送到外部服务。
 
-The app uses open-source components such as Docker, Flask, Pillow, and ffmpeg. Those components are governed by their respective licenses; the app does not use them to actively transmit user information to external services.
+The app uses open-source components and models such as Flask, Pillow, ffmpeg, the Concat editing engine (MPL-2.0), faster-whisper / CTranslate2 speech recognition (MIT), and the RobustVideoMatting portrait cut-out model (GPL-3.0); the full list is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Those components are governed by their respective licenses; the app does not use them to actively transmit user information to external services.
 
 ## 11. 政策更新 / Policy Updates
 

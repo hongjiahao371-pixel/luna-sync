@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Luna Sync</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%23263140'/%3E%3Cpath d='M42.5 13a21.5 21.5 0 1 0 8.6 36.4A17.5 17.5 0 0 1 42.5 13z' fill='%23f3e7c6'/%3E%3C/svg%3E">
 <style>
 :root{color-scheme:light;--muted:#64748b;--bg:#eef1f4;--danger:#c4443c;--line:#dde5ec;--text2:#3c4a5c}
 *{box-sizing:border-box}
@@ -46,9 +47,10 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <li id="cWeb">Web 访问密码：仅以加密哈希保存在本机，用于保护管理界面。</li>
       <li id="cWifi">相机 Wi-Fi 名称与密码：仅用于连接您选择的相机并保存在本机。</li>
       <li id="cMedia">相机媒体目录、下载进度、缩略图与兼容预览缓存。</li>
-      <li id="cLocal">所有信息均保存在您的设备中，不会上传给开发者或第三方。</li>
+      <li id="cEdit">使用剪辑工作台时：剪辑工程与字幕在本机处理，AI 字幕与人像抠像用内置的离线模型在本机完成，不需要联网。</li>
+      <li id="cLocal">除您自行配置并开启的「AI 搜索」外，所有信息均保存在您的设备中，不会上传给开发者或第三方。</li>
     </ul>
-    <p class="legal"><a id="lnkPrivacy" href="/privacy" target="_blank" rel="noopener">《隐私政策》</a>与<a id="lnkTerms" href="/terms" target="_blank" rel="noopener">《用户协议》</a></p>
+    <p class="legal"><a class="lnkPrivacy" href="/privacy" target="_blank" rel="noopener">《隐私政策》</a><span class="lnkAnd">与</span><a class="lnkTerms" href="/terms" target="_blank" rel="noopener">《用户协议》</a></p>
     <label class="ccheck"><input type="checkbox" id="consentCheck"><span id="consentCheckText">我已阅读并同意《隐私政策》和《用户协议》</span></label>
     <div class="c-actions">
       <button id="consentDecline" class="c-decline" type="button">不同意并退出</button>
@@ -69,7 +71,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <div class="err" id="err"></div>
       <button id="btn" type="submit"></button>
     </form>
-    <p class="legal"><a id="lnkPrivacy" href="/privacy" target="_blank" rel="noopener">《隐私政策》</a>与<a id="lnkTerms" href="/terms" target="_blank" rel="noopener">《用户协议》</a></p>
+    <p class="legal"><a class="lnkPrivacy" href="/privacy" target="_blank" rel="noopener">《隐私政策》</a><span class="lnkAnd">与</span><a class="lnkTerms" href="/terms" target="_blank" rel="noopener">《用户协议》</a></p>
   </div>
 </div>
 <script>
@@ -82,7 +84,8 @@ var T={
       cWifi:'相机 Wi-Fi 名称与密码：仅用于连接您选择的相机并保存在本机。',
       cWifiStore:'相机 Wi-Fi：商店版不在应用内收集 Wi-Fi 信息，请在系统 Wi-Fi 设置中连接相机。',
       cMedia:'相机媒体目录、下载进度、缩略图与兼容预览缓存。',
-      cLocal:'所有信息均保存在您的设备中，不会上传给开发者或第三方。',
+      cEdit:'使用剪辑工作台时：剪辑工程与字幕在本机处理，AI 字幕与人像抠像用内置的离线模型在本机完成，不需要联网。',
+      cLocal:'除您自行配置并开启的「AI 搜索」外，所有信息均保存在您的设备中，不会上传给开发者或第三方。',
       consentCheck:'我已阅读并同意《隐私政策》和《用户协议》',
       consentAgree:'同意并继续',consentDecline:'不同意并退出',
       consentNote:'同意或拒绝完全自愿；选择“不同意并退出”即停止使用。',
@@ -95,7 +98,8 @@ var T={
       cWifi:'Camera Wi-Fi SSID and password: used to connect to the camera you choose and stored on this device.',
       cWifiStore:'Camera Wi-Fi: the store version does not collect Wi-Fi information in-app; connect the camera in your system Wi-Fi settings.',
       cMedia:'Camera media listings, download progress, thumbnails, and compatible preview cache.',
-      cLocal:'All information stays on your device and is not uploaded to the developer or any third party.',
+      cEdit:'When you use the Edit Studio: edit projects and captions are processed on the device, and AI captions and portrait cut-out run with offline models bundled in the app — no network needed.',
+      cLocal:'Apart from the optional AI search you configure yourself, all information stays on your device and is not uploaded to the developer or any third party.',
       consentCheck:'I have read and agree to the Privacy Policy and User Agreement',
       consentAgree:'Agree and continue',consentDecline:'Decline and exit',
       consentNote:'Consent is voluntary. Choosing "Decline and exit" stops here.',
@@ -118,15 +122,18 @@ function apply(){
   document.getElementById('pw2Label').textContent=t('confirm');
   document.getElementById('btn').textContent=MODE==='setup'?t('btnSave'):t('btnLogin');
   document.getElementById('title').textContent=MODE==='setup'?t('setpw'):t('login');
-  for(var id in {cWeb:0,cMedia:0,cLocal:0})document.getElementById(id).textContent=t(id);
+  for(var id in {cWeb:0,cMedia:0,cEdit:0,cLocal:0})document.getElementById(id).textContent=t(id);
   applyWifiLine();
   document.getElementById('consentTitle').textContent=t('consentTitle');
   document.getElementById('consentCheckText').textContent=t('consentCheck');
   document.getElementById('consentAgree').textContent=t('consentAgree');
   document.getElementById('consentDecline').textContent=t('consentDecline');
   document.getElementById('consentNote').textContent=t('consentNote');
-  document.getElementById('lnkPrivacy').textContent=LANG==='zh'?'《隐私政策》':'Privacy Policy';
-  document.getElementById('lnkTerms').textContent=LANG==='zh'?'《用户协议》':'User Agreement';
+  // 授权面板和登录表单里各有一组协议链接：用类名一次改两处（原来用 id，getElementById 只改到第一组，
+  // 切到英文后登录表单下面那两个链接还是中文）
+  document.querySelectorAll('.lnkPrivacy').forEach(function(a){a.textContent=LANG==='zh'?'《隐私政策》':'Privacy Policy'});
+  document.querySelectorAll('.lnkTerms').forEach(function(a){a.textContent=LANG==='zh'?'《用户协议》':'User Agreement'});
+  document.querySelectorAll('.lnkAnd').forEach(function(e){e.textContent=LANG==='zh'?'与':' and '});
 }
 document.getElementById('bLang').onclick=function(){LANG=LANG==='zh'?'en':'zh';localStorage.setItem('lunaLang',LANG);apply()};
 function showConsent(){document.getElementById('consentBox').style.display='block';document.getElementById('formBox').style.display='none'}

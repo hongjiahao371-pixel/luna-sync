@@ -3,31 +3,63 @@
 提交新版本时复制到开发者门户的「版本更新说明」字段（上限 5000 字符）。
 粘贴前删除尚未包含在当前构建中的条目。
 
-## v1.2.0 (build 45) · 剪辑工作台 / Edit Studio
+## v1.2.0 (build 63) · 剪辑工作台 / Edit Studio
 
 zh-CN:
 
-1. 新增「剪辑工作台」顶级入口：直接从同步素材库选片进入剪辑，多轨时间轴自由排布、拆分、删除（涟漪补位）、拖拽重排与缩放
-2. AI 自动字幕：本地语音识别为视频片段生成字幕轨（内置离线模型，开箱即用，可选模型规格与语言），字幕可逐条编辑样式
-3. AI 抠像与画面稳定：一键移除纯色/绿幕背景、一键消除手持抖动
-4. 关键帧动画：对缩放、位移、旋转、不透明度、音量做关键帧插值
-5. 内置 127 种特效与转场（含转场过渡、滤镜调色、音频效果），支持特效层叠加与参数调节
-6. 文字标题排版：字体、字号、颜色、描边、阴影、对齐、逐字样式
-7. 项目管理：剪辑工程随 NAS 数据持久保存，崩溃/重启后自动恢复未保存进度
-8. 导出可选分辨率（480p-4K）与码率，输出到「剪辑成片」文件夹
-9. 视频拼接台升级：Concat 开源剪辑引擎渲染，拼接、掐头去尾精度更高（引擎离线运行）
+1. 新增「剪辑工作台」：从同步素材库勾选素材直接排上多轨时间轴，支持拖拽重排（拖到开头或末尾自动贴合）、分割、掐头去尾、涟漪删除与变速、定格、画中画、分离音轨，以及撤销/重做和常用快捷键
+2. AI 自动字幕：本地语音识别把片段里的话转成字幕并自动断句排到时间轴上（离线模型已内置，开箱即用；可选模型规格与语言）
+3. AI 人像抠像与画面稳定：抠像去掉人物背后的背景（模型已内置；在导出的成片中生效，预览里不显示）；画面稳定消除手持抖动
+4. 关键帧动画：缩放、位置、旋转、不透明度、音量
+5. 内置 128 种特效、转场、滤镜与音频效果，可叠加，并逐个调节参数或移除
+6. 文字标题排版：字体、字号、字重、颜色、描边、阴影、底色、对齐
+7. 多项目管理：剪辑工程保存在 NAS 上，重启后自动恢复上次工程
+8. 导出可选分辨率（480p–4K）与画质，成片输出到素材目录的「剪辑」文件夹
+9. 4K 素材预览加速：后台生成低分辨率预览代理，拖动时间轴更流畅；代理生成期间先用缩略图垫图。导出始终使用原片
+10. 视频拼接台改由开源剪辑引擎 Concat 离线渲染，拼接与掐头去尾更精确
+11. 界面适配窄窗口与手机宽度
+12. 新增「工具 ▸ AI 设置」：AI 搜索用的两个服务地址可以直接在界面里填写（可选功能，默认关闭，地址需自行填写）
+13. 剪辑工作台与日志面板支持中英文界面，跟随右上角的语言切换
+14. 「更多 ▾」菜单新增「回收站」入口：删除到回收站的文件可在应用内恢复（保留 7 天），也可彻底删除或清空
+15. 修复：部分提示框标题显示为内部键名（tagTitle / asDone / exportZipped）、清空回收站的确认框在中文界面显示英文的问题
+16. 切换工程时显示「正在打开…」并暂时停用工程下拉，避免打开较慢时看起来像没反应
+17. 修复：快速连点两个「套用」或两个「移除」时，后一下会把前一下盖掉（连点两个滤镜，片段上只剩最后一个）。编辑操作现在按顺序执行；命令较慢时，效果链里对应的条目会先变灰，顶栏显示「处理中…」
+18. 修复：相机拍的 4K 素材，时间轴上的画面缩略条和素材库的悬停预览长时间出不来，生成时还占满处理器。现在只读取关键帧，几秒内完成；某一条生成出错也不会影响后面的素材
+19. 修复：自动剪辑分析较长的 4K 素材太慢，超过十分钟的素材会被整段跳过。长素材现在只取关键帧来分析，快上百倍
+20. 修复：保存过的相册项目在刷新页面或换一台设备打开后不出现在相册下拉里（数据没有丢，只是没有加载）。另外相机没连着时，打开页面头一两秒本地素材库是空的；现在本地素材和相册项目先显示，不用等相机
+25. 修复：升级或重启后，第一次打开包含较长素材的工程要等 50 多秒，期间所有剪辑操作都在排队。原因是检查预览代理是否可用时把长素材整段解码了一遍；现在不论素材多长，两秒内完成
+24. 修复：剪辑工作台打不开时，如果是网络中断或服务正在重启，界面显示「剪辑引擎不可用：Failed to fetch」，容易误以为引擎坏了；现在会说明是连接服务失败，并提示稍后重试。英文界面下，部分提示冒号后面的原因仍是中文的问题也一并修复
+23. 修复：自动剪辑、视频拼接渲染到一半出错或应用被停掉时，素材库里会留下一个打不开的半截成片。现在先写成临时文件、完成了才改成正式文件；剪辑工作台的成片如果已经导出完成但没能放进素材库（例如空间不够），下次启动会自动补放进去
+22. 修复：导出中途应用被停掉（升级、重启）后，没导完的半截文件一直留在系统里占空间（一次实测 2GB 多）。现在启动时自动清掉；如果当时成片其实已经导出完成、只是没来得及放进「剪辑」文件夹，会自动补放进去（素材库里已经有同一部时不会重复放）
+21. 英文界面下导出的成片文件名改为 `Edit-日期-时间.mp4`（自动剪辑为 `Auto-Edit-…`）；中文界面不变
 
 en-US:
 
-1. New top-level Edit Studio: pick media from the synced library and cut on a multi-track timeline — split, ripple delete, drag to rearrange, zoom
-2. AI auto-captions: on-device speech recognition generates an editable subtitle track (offline model bundled, model size and language selectable)
-3. AI background removal and stabilization: one-click green-screen keying and camera-shake removal
-4. Keyframe animation for scale, position, rotation, opacity and volume
-5. 127 built-in effects and transitions (video transitions, filters, audio effects) with layers and parameter controls
-6. Text titles with full typography: font, size, color, stroke, shadow, alignment and per-word styling
-7. Project management: edit projects persist on the NAS and auto-recover after crashes or restarts
-8. Export with selectable resolution (480p-4K) and bitrate into the "Edits" folder
-9. The joining studio now renders with the open-source Concat engine for more precise joins and trims (runs fully offline)
+1. New Edit Studio: pick media from the synced library straight onto a multi-track timeline — drag to rearrange (snaps at the start or end), split, trim head/tail, ripple delete and ripple speed, freeze frame, picture-in-picture, detach audio, plus undo/redo and shortcuts
+2. AI auto-captions: on-device speech recognition turns speech into captions and places them on the timeline automatically (offline model bundled; model size and language selectable)
+3. AI portrait cut-out and stabilization: remove the background behind a person (model bundled; applied in the exported video, not shown in the preview) and remove camera shake
+4. Keyframe animation for scale, position, rotation, opacity, and volume
+5. 128 built-in effects, transitions, filters, and audio effects — stackable, each with adjustable parameters or removable
+6. Text titles: font, size, weight, color, stroke, shadow, background, alignment
+7. Multiple projects: edit projects are stored on the NAS and the last project is restored after a restart
+8. Export at 480p–4K with a quality setting; results go to the "剪辑" (Edits) folder in the media directory
+9. Faster preview for 4K clips: low-resolution preview proxies are generated in the background and thumbnail placeholders cover the gap while they are being made. Exports always use the original footage
+10. The joining studio now renders offline with the open-source Concat engine for more precise joins and trims
+11. Layout adapts to narrow windows and phone widths
+12. New Tools ▸ AI settings panel: enter the two service addresses used by AI search right in the app (optional, off by default, addresses are yours to provide)
+13. The Edit Studio and the log panel now come in English as well as Chinese, following the language switch in the top bar
+14. New Trash entry in the More menu: files moved to the trash can be restored in the app (kept for 7 days), deleted forever, or emptied
+15. Fixes: a few dialog titles showed internal key names (tagTitle / asDone / exportZipped), and the empty-trash confirmation showed English in the Chinese UI
+16. Switching projects now shows "Opening…" and briefly disables the project list, so a slow open no longer looks unresponsive
+17. Fix: applying or removing two effects in quick succession could undo the first one (two filters applied fast left only the last one). Edits now run in order; while a command is pending, the item in the effect chain is dimmed and the top bar shows "Working…"
+18. Fix: filmstrip thumbnails for 4K camera clips (the strips on the timeline and the hover preview in the library) took a very long time to appear and hogged the CPU while being generated. They are now built from keyframes in a few seconds, and one failed clip no longer stops the others
+19. Fix: auto-cut analysis of long 4K clips was so slow that clips over about ten minutes were skipped entirely. Long clips are now analyzed from keyframes — about a hundred times faster
+20. Fix: saved photo projects were missing from the album list after reloading the page or opening the app on another device (the data was never lost, it just was not loaded). Also, with the camera not connected, the local library stayed empty for the first second or two after opening the page; local files and photo projects now show up first, without waiting for the camera
+25. Fix: after an upgrade or a restart, the first time a project containing longer clips was opened took 50+ seconds with every editing action waiting in between. Checking whether the preview proxies were still usable decoded long clips in full; it now takes under two seconds regardless of clip length
+24. Fix: when the Edit Studio could not be opened because the network was interrupted or the service was restarting, the screen said "Edit engine unavailable: Failed to fetch", which suggested a broken engine. It now says the service could not be reached and to try again shortly. Also fixed: in the English UI, the reason shown after the colon in some of these messages was still in Chinese
+23. Fix: when an auto-cut or a join was interrupted by an error or by the app being stopped, a broken, unopenable video was left in the library. Results are now written to a temporary file and renamed only once complete. An Edit Studio export that finished but could not be placed in the library (for example, no space left) is placed there automatically at the next startup
+22. Fix: when the app was stopped during an export (upgrade, restart), the unfinished files stayed on disk and took up space (over 2 GB in one real case). They are now cleaned up at startup. If an export had actually finished but was never moved into the Edits folder, it is placed there automatically unless an identical copy is already in the library
+21. In the English UI, exported files are named `Edit-<date>-<time>.mp4` (`Auto-Edit-…` for auto-cut); the Chinese UI is unchanged
 
 ## v1.1.0 (build 43) · 素材整理与 AI 能力 / Media tools & AI
 

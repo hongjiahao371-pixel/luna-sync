@@ -1,5 +1,8 @@
 import os, sys, json, time, threading, socket, subprocess, logging, io, mimetypes, ipaddress, struct, math
-import hashlib, hmac, re, secrets, ssl, datetime, shutil, zipfile, base64
+import hashlib, hmac, re, secrets, ssl, datetime, shutil, zipfile, base64, tempfile
+# faster-whisper 的 tiny/small 首次使用要从 Hugging Face 拉模型，国内直连不通：
+# 默认走镜像站；用户自己设了 HF_ENDPOINT 就尊重。
+os.environ.setdefault('HF_ENDPOINT', 'https://hf-mirror.com')
 import luna_client
 import urllib.request, urllib.error
 from flask import Flask, jsonify, request, render_template, send_file, Response, abort, redirect
@@ -21,7 +24,7 @@ logging.basicConfig(level='INFO', format='%(asctime)s %(levelname)s %(message)s'
 log = logging.getLogger('luna')
 app = Flask(__name__)
 
-PRIVACY_VERSION = '2026-09-25'
+PRIVACY_VERSION = '2026-11-25'
 PRIVACY_POLICY_URL = '/privacy'
 TERMS_URL = '/terms'
 DECLINED_URL = '/declined'
@@ -121,6 +124,29 @@ def encrypt_secret(plaintext):
     tag = hmac.new(key, nonce + cipher, hashlib.sha256).digest()
     return SECRET_ENC_PREFIX + base64.b64encode(nonce + tag + cipher).decode('ascii')
 
+
+def decrypt_secret(token):
+    """Inverse of encrypt_secret; legacy plaintext values are returned as-is."""
+    token = str(token or '')
+    if not token.startswith(SECRET_ENC_PREFIX):
+        return token
+    try:
+        raw = base64.b64decode(token[len(SECRET_ENC_PREFIX):])
+        nonce, tag, cipher = raw[:12], raw[12:44], raw[44:]
+        key = _secret_key()
+        if key is None or len(cipher) == 0:
+            return ''
+        if not hmac.compare_digest(hmac.new(key, nonce + cipher, hashlib.sha256).digest(), tag):
+            return ''
+        mask = _secret_keystream(key, nonce, len(cipher))
+        return bytes(a ^ b for a, b in zip(cipher, mask)).decode('utf-8')
+    except Exception:
+        return ''
+
+
+# 注意：load_camera_auth() 在模块导入时就被调用（CAMERA_CLIENT 那一行），它依赖的
+# decrypt_secret 必须定义在它前面。曾经定义在 400 行之后，凡是存过 camera_auth.json
+# 的安装每次启动都 NameError、悄悄退回编译进程序的默认值。
 
 def load_camera_auth():
     """Per-device camera handshake data: env override > state config > vendor
@@ -257,7 +283,7 @@ ST = {'connected': False, 'wifi_conn': False, 'files': [], 'queue': [], 'current
       'completed': 0, 'log': [], 'wifi_current': '', 'wifi_target': CAM_SSID, 'wifi_password': None,
       'wifi_saved': False, 'transcodes': {}, 'auto_sync': bool_value(SETTINGS.get('auto_sync'), bool_value(CFG.get('auto_sync'), False)),
       'auto_sync_lrv': bool_value(SETTINGS.get('auto_sync_lrv'), bool_value(CFG.get('auto_sync_lrv'), True)),
-      'last_auto_sync': '', 'privacy_version': str(SETTINGS.get('privacy_version') or ''),
+      'last_auto_sync': '', 'privacy_version': str(SETTINGS.get('privacy_version') or ''), 'lib_rev': 0,
       'active_key': None}
 auto_downloads = set()
 cancel = threading.Event()
@@ -435,24 +461,6 @@ def cam_on():
         socket.create_connection((HOST, 80), 2).close(); return True
     except OSError:
         return False
-
-def decrypt_secret(token):
-    """Inverse of encrypt_secret; legacy plaintext values are returned as-is."""
-    token = str(token or '')
-    if not token.startswith(SECRET_ENC_PREFIX):
-        return token
-    try:
-        raw = base64.b64decode(token[len(SECRET_ENC_PREFIX):])
-        nonce, tag, cipher = raw[:12], raw[12:44], raw[44:]
-        key = _secret_key()
-        if key is None or len(cipher) == 0:
-            return ''
-        if not hmac.compare_digest(hmac.new(key, nonce + cipher, hashlib.sha256).digest(), tag):
-            return ''
-        mask = _secret_keystream(key, nonce, len(cipher))
-        return bytes(a ^ b for a, b in zip(cipher, mask)).decode('utf-8')
-    except Exception:
-        return ''
 
 def load_saved_wifi():
     try:
@@ -1101,18 +1109,40 @@ def api_privacy_withdraw():
         settings['privacy_version'] = ''
         settings['web_secret'] = new_secret
     rewrite_settings(_purge)
-    for path in (WIFI_FILE, PICKS_FILE, PROJECTS_FILE, SCORES_FILE, TAGS_FILE):
+    for path in (WIFI_FILE, PICKS_FILE, PROJECTS_FILE, SCORES_FILE, TAGS_FILE,
+                 SHARES_FILE, DAILY_FILE, SEM_STATE_FILE):     # 分享页、每日精选记录、语义索引进度
         try:
             if os.path.exists(path):
                 os.remove(path)
         except OSError as e:
             log.warning('withdraw remove:' + str(e)[:50])
-    for cache_dir in (THUMB_DIR, ENC_DIR, PREVIEW_SRC_DIR, LIV_DIR):
+    # AI 整理生成的索引（相似图哈希、语义描述）同样是素材派生出来的数据；
+    # 队列清空，免得后台线程接着把索引重建回来
+    try:
+        with sem_lk:
+            SEM_STATE['queue'] = []
+            SEM_STATE['failed'] = {}
+            SEM_STATE['running'] = False
+    except Exception:
+        pass
+    shutil.rmtree(CUT_TMP_DIR, ignore_errors=True)
+    # 缩略图拼图（时间轴胶片）和 thumbs 一样是素材画面的缓存，一并清掉；旧版目录也顺手带走
+    for cache_dir in (THUMB_DIR, ENC_DIR, PREVIEW_SRC_DIR, LIV_DIR, SPRITE_DIR, SIMILAR_DIR, SEM_DIR):
         try:
             shutil.rmtree(cache_dir, ignore_errors=True)
             os.makedirs(cache_dir, exist_ok=True)
         except OSError as e:
             log.warning('withdraw cache:' + str(e)[:50])
+    shutil.rmtree(SPRITE_DIR_LEGACY, ignore_errors=True)
+    with _sprite_lk:
+        _sprite_status.clear()
+        _sprite_q.clear()
+        _sprite_fail.clear()
+    # 剪辑工作台的数据（工程、字幕、预览代理、预览工程）同样是应用自己生成的，一并清掉
+    try:
+        _editor_reset()
+    except Exception as e:
+        log.warning('withdraw editor:' + str(e)[:50])
     addlog('用户已撤回隐私授权，应用数据已清除（素材目录未动）')
     response = jsonify({'ok': True, 'declined_url': DECLINED_URL})
     response.delete_cookie(AUTH_COOKIE, path='/')
@@ -1275,7 +1305,8 @@ def api_state():
             'auto_sync': ST['auto_sync'], 'auto_interval': AUTO_INTERVAL,
             'auto_sync_lrv': ST['auto_sync_lrv'],
             'last_auto_sync': ST['last_auto_sync'],
-            'privacy_accepted': accepted, 'privacy_version': PRIVACY_VERSION})
+            'privacy_accepted': accepted, 'privacy_version': PRIVACY_VERSION,
+            'lib_rev': ST['lib_rev'] if accepted else 0})
 
 @app.route('/api/auto-sync', methods=['POST'])
 def api_auto_sync():
@@ -2731,11 +2762,20 @@ def api_storage_stats():
 
 # ---------------- 视频悬停刮擦（12 帧雪碧图） ----------------
 SPRITE_FRAMES = 12
-SPRITE_DIR = os.path.join(STATE_DIR, 'sprites')
+# 目录带版本号：拼图规则变了就换目录，旧的按需重生成（旧目录由生成线程启动时清掉）
+SPRITE_DIR = os.path.join(STATE_DIR, 'sprites-v2')
+SPRITE_DIR_LEGACY = os.path.join(STATE_DIR, 'sprites')
 os.makedirs(SPRITE_DIR, exist_ok=True)
 _sprite_q = []
 _sprite_lk = threading.Lock()
 _sprite_status = {}
+_sprite_fail = {}            # 最近一次生成失败的时刻（素材相对路径 → 时间戳）
+# fps 滤镜要看过每一帧才能每格挑一帧，而 4K60 HEVC 软解只有每秒二三十帧：292 秒的相机素材整段解码要 10 分钟，
+# 机器一忙就超过下面的超时（2026-12-01 真机日志）。超过 SPRITE_FULL_DECODE_MAX 秒的素材改成定位取关键帧
+# 不超过这个时长的素材才整段解码（帧数有限）：短片的关键帧少，取出来 12 格只有一两幅画面
+SPRITE_FULL_DECODE_MAX = 6.0
+# 生成失败的素材过多久才重试：线程不再因为一个素材出错而退出，没有退避的话每次刷新页面都会再撞一次同一个坏文件
+SPRITE_RETRY_SEC = 3600
 
 def _video_duration(path):
     try:
@@ -2748,6 +2788,59 @@ def _video_duration(path):
 def _sprite_path(rel):
     return os.path.join(SPRITE_DIR, rel.replace('/', '_') + '.jpg')
 
+def _sprite_times(dur):
+    """每一格取区间中点，和 fps 滤镜的取法一致；最后一格不贴到片尾"""
+    interval = max(0.02, dur / SPRITE_FRAMES * 0.98)
+    return [min(max(0.0, dur - 0.05), interval * (k + 0.5)) for k in range(SPRITE_FRAMES)]
+
+SPRITE_SEEK_LEAD = 1.0      # 取关键帧时定位点比目标时间提前多少秒
+
+
+def _sprite_keyframe(src, t, out, deadline):
+    """定位到 t 附近取一个关键帧。只解关键帧、不解中间的帧，所以耗时和素材多长、分辨率多高关系都不大。
+
+    取到的是「定位点处或之后」的第一个关键帧。定位点比目标时间早 SPRITE_SEEK_LEAD 秒：相机素材的关键帧固定
+    隔 2 秒一个，按目标时间直接定位会一律取到后面那一个——胶片条上每一格都比它所在的时间段晚 1~2 秒，
+    时间轴上拖动时用来垫底的画面也跟着偏晚。提前 1 秒后取到的帧离目标时间不超过 1 秒，第一格就是片头的第一帧
+    （2026-12-05 真机：垫图与同一时刻高清帧的平均差从 61/255 降下来）。
+    t 落在最后一个关键帧之后时后面没有帧可取，往前挪一点再试；挪到片头还没有就放弃。"""
+    zero_tried = False
+    for back in (0.0, 0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0):
+        tt = t - SPRITE_SEEK_LEAD - back
+        left = deadline - time.time()
+        if tt < 0:
+            if zero_tried:
+                break                       # 定位到片头也没取到：前面没有帧了
+            tt, zero_tried = 0.0, True
+        if left <= 0:
+            return False
+        try:
+            r = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-ss', '%.3f' % tt,
+                     '-skip_frame', 'nokey', '-i', src, '-frames:v', '1', '-update', '1',
+                     '-vf', 'scale=160:-2:flags=bicubic', out], min(60, left))
+        except Exception:
+            return False
+        if r.returncode == 0 and os.path.isfile(out) and os.path.getsize(out) > 0:
+            return True
+        if os.path.isfile(out):
+            os.remove(out)
+    return False
+
+def _sprite_by_seeks(src, dur, tmp):
+    """长素材：12 个时间点各取一个关键帧，再拼成一条（4K 素材几秒钟，和素材多长无关）。
+    取到的都是关键帧，相邻两格之间没有关键帧时会重复（相机素材关键帧间隔 2 秒）。没拼出来返回 False。"""
+    with tempfile.TemporaryDirectory(prefix='sprite-', dir=STATE_DIR) as td:
+        deadline = time.time() + 180
+        got = []
+        for k, t in enumerate(_sprite_times(dur)):
+            out = os.path.join(td, '%02d.png' % k)
+            if not _sprite_keyframe(src, t, out, deadline):
+                return False
+            got.append(out)
+        r = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-i', os.path.join(td, '%02d.png'),
+                 '-vf', 'tile=%dx1' % SPRITE_FRAMES, '-frames:v', '1', '-update', '1', tmp], 120)
+        return r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0
+
 def _sprite_generate(rel):
     st = _sprite_path(rel)
     if os.path.isfile(st) and os.path.getsize(st) > 0:
@@ -2758,20 +2851,41 @@ def _sprite_generate(rel):
     dur = _video_duration(src)
     if not dur or dur < 1:
         return 'failed'
-    interval = max(0.5, dur / SPRITE_FRAMES)
     tmp = st + '.tmp.jpg'
-    vf = 'fps=1/%.2f,scale=160:-2:flags=bicubic,tile=%dx1' % (interval, SPRITE_FRAMES)
-    r = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
-             '-i', src, '-vf', vf, '-frames:v', '1', '-update', '1', tmp], 600)
-    if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
-        os.replace(tmp, st)
-        return 'ready'
-    if os.path.isfile(tmp):
-        os.remove(tmp)
-    return 'failed'
+    try:
+        if dur > SPRITE_FULL_DECODE_MAX and _sprite_by_seeks(src, dur, tmp):
+            os.replace(tmp, st)
+            return 'ready'
+        # 短素材，或者定位取帧没取出来：整段解码，每格取区间中点那一帧。
+        # 采样间隔留 2% 余量，保证采得满 12 帧（fps 滤镜按区间中点取帧）。以前间隔有 0.5 秒
+        # 下限，6 秒以内的素材采不满，拼图右侧被黑格补位，时间轴胶片的右半边是黑的
+        interval = max(0.02, dur / SPRITE_FRAMES * 0.98)
+        vf = 'fps=1/%.5f,scale=160:-2:flags=bicubic,tile=%dx1' % (interval, SPRITE_FRAMES)
+        r = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+                 '-i', src, '-vf', vf, '-frames:v', '1', '-update', '1', tmp], 600)
+        if r.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+            os.replace(tmp, st)
+            return 'ready'
+        return 'failed'
+    finally:
+        if os.path.isfile(tmp):
+            os.remove(tmp)
+
+def _sprite_ready(rel):
+    """拼图是不是现成可用。「已生成」只记在内存里，只在文件还在时算数：
+    清缓存、撤回授权会把文件删掉，删了就得重新生成。"""
+    return _sprite_status.get(rel) == 'ready' and os.path.isfile(_sprite_path(rel))
+
 
 def _sprite_worker():
+    # 上一版拼图（6 秒以内素材右侧是黑格）作废：清掉旧目录，用到时按新规则重生成
+    shutil.rmtree(SPRITE_DIR_LEGACY, ignore_errors=True)
     while True:
+        if not privacy_accepted():      # 已撤回授权：队列里剩的不再生成（撤回时目录已清空）
+            with _sprite_lk:
+                _sprite_q.clear()
+            time.sleep(3)
+            continue
         rel = None
         with _sprite_lk:
             if _sprite_q:
@@ -2779,10 +2893,19 @@ def _sprite_worker():
         if rel is None:
             time.sleep(3)
             continue
-        if _sprite_status.get(rel) in ('generating', 'ready'):
+        if _sprite_status.get(rel) == 'generating' or _sprite_ready(rel):
             continue
         _sprite_status[rel] = 'generating'
-        _sprite_status[rel] = _sprite_generate(rel)
+        try:
+            _sprite_status[rel] = _sprite_generate(rel)
+        except Exception as e:
+            # 这一线程只有这一个：任何一条素材抛出异常（比如 ffmpeg 超时）都不能让它退出，
+            # 否则之后所有缩略图条都生成不出来，直到重启（2026-12-01 真机上发生过一次）
+            _sprite_status[rel] = 'failed'
+            log.warning('sprite %s: %s' % (rel, str(e)[:120]))
+        if _sprite_status[rel] != 'ready':
+            with _sprite_lk:
+                _sprite_fail[rel] = time.time()
 
 threading.Thread(target=_sprite_worker, daemon=True).start()
 
@@ -2792,9 +2915,12 @@ def _sprite_enqueue(rel):
     if os.path.isfile(_sprite_path(rel)):
         return
     with _sprite_lk:
-        if rel not in _sprite_q and _sprite_status.get(rel) != 'generating':
-            _sprite_q.append(rel)
-            _sprite_status[rel] = 'queued'
+        if rel in _sprite_q or _sprite_status.get(rel) == 'generating':
+            return
+        if time.time() - _sprite_fail.get(rel, 0) < SPRITE_RETRY_SEC:
+            return
+        _sprite_q.append(rel)
+        _sprite_status[rel] = 'queued'
 
 @app.route('/sprite/<path:name>')
 def api_sprite(name):
@@ -2895,17 +3021,19 @@ def api_similar(name):
 
 # ---------------- AI 语义搜索 ----------------
 # 链路：缩略图 → 视觉模型生成中文描述(caption) → embedding 模型转向量 →
-# 搜索时查询文本同样向量化，余弦相似度排序。两个服务默认指向
-# 5.10 上 DJI 素材工作台部署的 llama-server（qwen3-vl / qwen3-embedding），
-# 可在设置页修改。全部配置存 settings.json。
+# 搜索时查询文本同样向量化，余弦相似度排序。这是可选功能，默认关闭：
+# 服务地址必须由用户在「工具 ▸ AI 设置」里自己填（OpenAI 兼容接口），应用不带任何
+# 预置地址——以前默认值是开发用的内网地址，发版不该带着。全部配置存 settings.json。
 
 SEM_DEFAULTS = {
     'ai_semantic_enabled': False,
-    'ai_vision_url': 'http://192.168.5.10:18080',
+    'ai_vision_url': '',
     'ai_vision_model': 'qwen3-vl:2b',
-    'ai_embedding_url': 'http://192.168.5.10:18081',
+    'ai_embedding_url': '',
     'ai_embedding_model': 'qwen3-embedding:0.6b',
 }
+SEM_FIELDS = (('ai_vision_url', '画面描述服务地址', True), ('ai_vision_model', '描述模型名', False),
+              ('ai_embedding_url', '向量化服务地址', True), ('ai_embedding_model', '向量化模型名', False))
 for _k, _v in SEM_DEFAULTS.items():
     SETTINGS.setdefault(_k, _v)
 
@@ -2939,11 +3067,13 @@ def _save_sem_state():
 _load_sem_state()
 
 def _sem_cfg():
-    return (bool(SETTINGS.get('ai_semantic_enabled')),
-            (SETTINGS.get('ai_vision_url') or '').strip(),
-            (SETTINGS.get('ai_vision_model') or '').strip(),
-            (SETTINGS.get('ai_embedding_url') or '').strip(),
+    v_url = (SETTINGS.get('ai_vision_url') or '').strip()
+    e_url = (SETTINGS.get('ai_embedding_url') or '').strip()
+    # 开关开着但地址是空的（比如升级前靠着旧的默认值开的）：按未启用处理，别去请求空地址
+    enabled = bool(SETTINGS.get('ai_semantic_enabled')) and bool(v_url and e_url)
+    return (enabled, v_url, (SETTINGS.get('ai_vision_model') or '').strip(), e_url,
             (SETTINGS.get('ai_embedding_model') or '').strip())
+
 
 def _sem_rel_paths():
     """All local image/video/raw rel paths eligible for captioning."""
@@ -3044,6 +3174,9 @@ SEM_FAIL_PAUSE = 8
 
 def _sem_worker():
     while True:
+        if not privacy_accepted():      # 还没授权/已撤回：不做索引（撤回时队列已清空）
+            time.sleep(5)
+            continue
         item = None
         with sem_lk:
             if SEM_STATE['queue']:
@@ -3058,11 +3191,15 @@ def _sem_worker():
             continue
         rel = item['path']
         caption, emb = None, None
+        # 读索引、写索引也包进来：磁盘满、索引文件损坏同样会抛异常，而这个线程退出后要重启才回来
         try:
             caption = _sem_caption_for(rel)
             if caption is None:
                 raise RuntimeError('caption failed')
             emb = _sem_embed([caption])[0]
+            idx = _sem_load_index()
+            idx[rel] = {'caption': caption, 'embedding': emb}
+            _sem_save_index(idx)
         except Exception as e:
             with sem_lk:
                 fails = SEM_STATE['failed'].get(rel, 0) + 1
@@ -3075,9 +3212,6 @@ def _sem_worker():
             log.warning('sem %s (%d): %s' % (rel, fails, str(e)[:60]))
             time.sleep(2)
             continue
-        idx = _sem_load_index()
-        idx[rel] = {'caption': caption, 'embedding': emb}
-        _sem_save_index(idx)
         with sem_lk:
             SEM_STATE['failed'].pop(rel, None)
             _save_sem_state()
@@ -3091,6 +3225,17 @@ def api_semantic_settings():
         allowed = {'ai_semantic_enabled', 'ai_vision_url', 'ai_vision_model',
                    'ai_embedding_url', 'ai_embedding_model'}
         update = {k: data[k] for k in allowed if k in data}
+        for k in allowed - {'ai_semantic_enabled'}:
+            if k in update:
+                update[k] = str(update[k] or '').strip()
+        # 要启用，就得两个服务都填全：启用后素材缩小图会发到这两个地址，不能靠默认值兜底
+        if update.get('ai_semantic_enabled', SETTINGS.get('ai_semantic_enabled')):
+            for key, label, is_url in SEM_FIELDS:
+                value = update.get(key, SETTINGS.get(key)) or ''
+                if not value:
+                    return jsonify({'ok': False, 'error': '请填写' + label}), 400
+                if is_url and not re.match(r'^https?://[^\s]+$', value):
+                    return jsonify({'ok': False, 'error': label + '要以 http:// 或 https:// 开头'}), 400
         if update:
             save_settings(update)
             SETTINGS.update(update)
@@ -3349,28 +3494,90 @@ def _find_lrv(rel):
             return cand
     return None
 
+# 画面分析整段解码的耗时预算（秒）。fps 滤镜要看过每一帧才能每秒挑一帧：4K60 HEVC 软解每秒只有二三十帧，
+# 一条 292 秒的相机素材要解 10 分钟，最后超时、被整段跳过（2026-12-05 真机实测）。估算超过预算的视频
+# 改成只解关键帧来采样（相机素材每 2 秒一个关键帧）
+MOTION_DECODE_BUDGET_SEC = 20
+MOTION_DECODE_MPX_PER_SEC = 250        # i5-1235U 软解 4K HEVC 的实测吞吐（百万像素 / 秒）
+
+
+def _video_shape(path):
+    """(每秒帧数, 宽, 高)；读不到返回 None。"""
+    try:
+        r = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+                 'stream=avg_frame_rate,width,height', '-of', 'json', path], 30)
+        # 按字段名取：csv 输出的列顺序不跟请求走
+        st = (json.loads(r.stdout).get('streams') or [{}])[0]
+        num, _, den = str(st.get('avg_frame_rate') or '').partition('/')
+        fps = (float(num) / float(den)) if (den and float(den)) else (float(num or 0))
+        return fps, int(st.get('width') or 0), int(st.get('height') or 0)
+    except Exception:
+        return None
+
+
+def _motion_decode_seconds(src):
+    """整段解码这条视频大概要几秒；估不出来按 0 算（不贵）。"""
+    dur = _video_duration(src)
+    shape = _video_shape(src)
+    if not dur or not shape or not shape[0] or not shape[1]:
+        return 0
+    return dur * shape[0] * shape[1] * shape[2] / 1e6 / MOTION_DECODE_MPX_PER_SEC
+
+
+def _motion_keyframes(src, frames_dir):
+    """只解关键帧：读一遍文件就出图，不解中间的帧。返回取到的帧数（0 = 没取到）。"""
+    pattern = os.path.join(frames_dir, 'f_%04d.jpg')
+    for opt in (['-fps_mode', 'vfr'], ['-vsync', 'vfr']):      # 老版本的 ffmpeg 只认 -vsync
+        try:
+            r = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-skip_frame', 'nokey', '-i', src,
+                     '-vf', 'scale=256:-2'] + opt + ['-q:v', '6', pattern], 900)
+        except Exception:
+            return 0
+        n = sum(1 for f in os.listdir(frames_dir) if f.endswith('.jpg'))
+        if r.returncode == 0 and n:
+            return n
+    return 0
+
+
 def _motion_profile(src, tmp_dir, tag):
-    """Per-second motion scores + scene-cut seconds for one video, via 1fps
-    downscaled frames (fast even for 4K sources)."""
+    """Per-second motion scores + scene-cut seconds for one video, from 256px-wide frames.
+
+    通常是每秒一帧；整段解码太慢的视频（长片的 4K60 HEVC）改成只取关键帧，再把分数摊回每秒一格。"""
     frames_dir = os.path.join(tmp_dir, 'f' + tag)
     os.makedirs(frames_dir, exist_ok=True)
-    run(['ffmpeg', '-y', '-i', src, '-vf', 'fps=1,scale=256:-2',
-         '-q:v', '6', os.path.join(frames_dir, 'f_%04d.jpg')], 600)
+    step = 1                     # 相邻两张采样画面隔几秒
+    if _motion_decode_seconds(src) > MOTION_DECODE_BUDGET_SEC:
+        n, dur = _motion_keyframes(src, frames_dir), _video_duration(src)
+        if n >= 4 and dur:
+            step = max(1, int(round(dur / n)))
+        else:
+            for f in os.listdir(frames_dir):
+                if f.endswith('.jpg'):
+                    os.remove(os.path.join(frames_dir, f))
+    if step == 1:
+        run(['ffmpeg', '-y', '-i', src, '-vf', 'fps=1,scale=256:-2',
+             '-q:v', '6', os.path.join(frames_dir, 'f_%04d.jpg')], 600)
     frames = sorted(f for f in os.listdir(frames_dir) if f.endswith('.jpg'))
     scores, cuts = [], []
     prev = None
+    # 采样间隔越大，相邻两张画面差得越多（实测隔 2 秒比隔 1 秒高两三成）：切镜的阈值按间隔等比放大，
+    # 判定结果才和每秒一帧时一致。不放大的话走动、摇镜都会被当成切镜
+    cut_thr = 42 * (1.25 ** math.log2(step))
     for f in frames:
         img = Image.open(os.path.join(frames_dir, f)).convert('L')
         if prev is not None:
             diff = ImageStat.Stat(ImageChops.difference(img, prev)).mean[0]
             scores.append(diff)
-            if diff > 42:
+            if diff > cut_thr:
                 cuts.append(len(scores))
         prev = img
     # a scene cut's diff is the shot change itself, not motion: neutralize it
     for c in cuts:
         if 0 < c - 1 < len(scores):
             scores[c - 1] = 0.0
+    if step > 1:
+        scores = [v for v in scores for _ in range(step)]
+        cuts = [c * step for c in cuts]
     shutil.rmtree(frames_dir, ignore_errors=True)
     return scores, cuts
 
@@ -3530,12 +3737,64 @@ def _render_montage(plan, music_rel, out_path, progress_cb=None):
     cmd += ['-filter_complex', graph] + maps
     cmd += ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
             '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart',
-            '-shortest'] + out_opts + [out_path]
+            '-shortest'] + out_opts + ['-f', 'mp4', out_path]        # 输出可能是临时名（.luna.part），容器格式要写明
     result = run(cmd, 3600)
     if result.returncode != 0 or not os.path.exists(out_path):
         raise RuntimeError('ffmpeg montage failed: ' + (result.stderr or '')[-800:])
 
-def _autocut_worker(video_rels, photo_rels, target, music_rel):
+RENDER_PART = '.luna.part'      # 往素材库里写成片过程中的临时文件后缀（以 .part 结尾 = 素材库索引不看它）
+
+
+def _library_render(out_path, render):
+    """往素材库里写成片（自动剪辑、视频拼接）统一先写临时名，渲染成功才换成正式文件名。
+
+    以前是直接往正式文件名里写：渲染到一半失败、或者应用被停掉（升级、重启），素材库里就留下一个播不了的
+    半截成片，卡片还在、点开报错，也没人清理。"""
+    part = out_path + RENDER_PART
+    try:
+        render(part)
+        if not os.path.isfile(part) or os.path.getsize(part) == 0:
+            raise RuntimeError('render_empty')
+        os.replace(part, out_path)
+    except BaseException:
+        if os.path.exists(part):
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+        raise
+
+
+def _deliver_finished(src, final):
+    """把已经写完的成片（src，在状态目录里）放进素材库的正式位置。
+
+    状态目录和素材库通常不在同一个盘上，搬 = 复制再删。先复制成临时名、成了再改成正式名，源文件最后才删：
+    复制到一半失败（空间不够）或应用被停掉，素材库里不会留下一个播不了的文件，源文件也还在。"""
+    part = final + RENDER_PART
+    if os.path.exists(part):
+        os.remove(part)
+    try:
+        shutil.copy2(src, part)
+        if os.path.getsize(part) != os.path.getsize(src):
+            raise OSError('short copy')
+        os.replace(part, final)
+    except BaseException:
+        if os.path.exists(part):
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+        raise
+    os.remove(src)
+
+
+def _export_prefix(lang, auto=False):
+    """成片默认文件名的前缀，跟界面语言走：英文界面下别给用户一个中文名的文件。
+    文件夹名（剪辑 / 自动剪辑）不随语言变——那是磁盘上的固定目录。"""
+    return ('Auto-Edit' if auto else 'Edit') if str(lang or '').lower() == 'en' else '剪辑'
+
+
+def _autocut_worker(video_rels, photo_rels, target, music_rel, lang=''):
     tmp_dir = CUT_TMP_DIR
     try:
         os.makedirs(tmp_dir, exist_ok=True)
@@ -3565,8 +3824,8 @@ def _autocut_worker(video_rels, photo_rels, target, music_rel):
             EDIT['phase'] = 'build'
         out_dir = safe_path(DLDIR, '自动剪辑')
         os.makedirs(out_dir, exist_ok=True)
-        out_path = safe_path(out_dir, '剪辑-%s.mp4' % time.strftime('%Y%m%d-%H%M%S'))
-        _render_montage(plan, music_rel, out_path)
+        out_path = safe_path(out_dir, '%s-%s.mp4' % (_export_prefix(lang, auto=True), time.strftime('%Y%m%d-%H%M%S')))
+        _library_render(out_path, lambda part: _render_montage(plan, music_rel, part))
         with edit_job_lk:
             EDIT['running'] = False
             EDIT['output'] = '自动剪辑/' + os.path.basename(out_path)
@@ -3665,7 +3924,7 @@ def _concat_worker(video_rels, trims):
                     CCTASK['phase'] = 'concat-render'
                 w0, h0, f0, _ = _concat_probe(parts[0])
                 video = {'width': w0, 'height': h0, 'fps': f0} if w0 and h0 else None
-                run_concat_job(engine_bin, work, parts, out_path, video=video)
+                _library_render(out_path, lambda part: run_concat_job(engine_bin, work, parts, part, video=video))
                 with concat_lk:
                     CCTASK.update({'running': False,
                                    'output': '拼接/' + os.path.basename(out_path),
@@ -3685,11 +3944,14 @@ def _concat_worker(video_rels, trims):
         out_dir = safe_path(DLDIR, '拼接')
         os.makedirs(out_dir, exist_ok=True)
         out_path = safe_path(out_dir, '拼接-%s.mp4' % time.strftime('%Y%m%d-%H%M%S'))
-        rr = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
-                  '-f', 'concat', '-safe', '0', '-i', lst_path,
-                  '-c', 'copy', '-movflags', '+faststart', out_path], 3600)
-        if rr.returncode != 0 or not os.path.isfile(out_path) or os.path.getsize(out_path) == 0:
-            raise RuntimeError('mux_failed')
+
+        def mux(part):
+            rr = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error',
+                      '-f', 'concat', '-safe', '0', '-i', lst_path,
+                      '-c', 'copy', '-movflags', '+faststart', '-f', 'mp4', part], 3600)
+            if rr.returncode != 0:
+                raise RuntimeError('mux_failed')
+        _library_render(out_path, mux)
         with concat_lk:
             CCTASK.update({'running': False, 'output': '拼接/' + os.path.basename(out_path),
                            'engine': 'FFmpeg'})
@@ -3738,9 +4000,28 @@ def api_concat_engine():
     return jsonify({'available': bool(b), 'path': b or ''})
 
 # ---------------- 剪辑工作台（Concat 无头引擎常驻会话） ----------------
-EDIT_SESSION = {'engine': None, 'project': '', 'lock': threading.Lock(),
-                'last_used': 0.0, 'error': ''}
-EDITOR_LAST_FILE = os.path.join(STATE_DIR, 'editor', 'last-project.json')
+EDIT_SESSION = {'engine': None, 'project': '', 'lock': threading.RLock(),
+                'last_used': 0.0, 'error': '', 'rev': 0}
+EDITOR_ROOT = os.path.join(STATE_DIR, 'editor')
+EDITOR_LAST_FILE = os.path.join(EDITOR_ROOT, 'last-project.json')
+EDIT_VIDEO_EXTS = ('.mp4', '.mov', '.m4v')
+EDIT_IMAGE_EXTS = ('.jpg', '.jpeg', '.png')
+EDIT_AUDIO_EXTS = ('.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg')
+EDIT_MEDIA_EXTS = EDIT_VIDEO_EXTS + EDIT_IMAGE_EXTS + EDIT_AUDIO_EXTS
+
+
+class EngineRefused(RuntimeError):
+    """引擎明确拒绝了这条命令，消息就是它给窗口看的那句话。"""
+
+
+def _eng(eng, name, args=None, timeout=120):
+    """调一个 MCP 工具；引擎标了 isError 就抛 EngineRefused，绝不当作成功。"""
+    r = eng.tool(name, args or {}, timeout)
+    text = (r.get('text') or '').strip()
+    if r.get('isError') or (r.get('json') is None and text.startswith('invalid arguments')):
+        raise EngineRefused(re.sub(r'\s*\(code:\s*\w+\)\s*$', '', text)[:200] or name)
+    return r
+
 
 def _edit_last_set(project):
     try:
@@ -3750,129 +4031,674 @@ def _edit_last_set(project):
     except Exception:
         pass
 
+
 def _edit_last_get():
     try:
         with open(EDITOR_LAST_FILE, encoding='utf-8') as f:
             return (json.load(f) or {}).get('project') or ''
     except Exception:
         return ''
-EDIT_ALLOWED_OPS = {'addMedia', 'removeMedia', 'addClip', 'addClipAtFirstFree',
-                    'addClipsInSequence', 'addTextClip', 'addShapeClip', 'addLayerClip',
-                    'moveClips', 'trimClip', 'splitClips', 'removeClips',
-                    'updateClip', 'setClipSpeed', 'setClipSpeedCurve', 'freezeFrame',
-                    'mergeClips', 'consolidateClips', 'setClipEnhanced',
-                    'addTrack', 'addTimeline', 'setTimelineVideo', 'setTimelineBackground',
-                    'setClipTransform', 'setClipKey', 'clearClipKey', 'clearClipKeys',
-                    'setEffectKey', 'clearEffectKey', 'clearEffectKeys',
-                    'setClipCutout', 'setClipStabilize', 'addCutoutStroke',
-                    'detachAudio', 'reattachAudio', 'replaceClipMedia',
-                    'setMediaPath', 'setMediaRange', 'frameClip', 'batch',
-                    'setClipSpeedCurve', 'setClipEnhanced', 'setTimelineBackground',
-                    'addFont', 'removeFont', 'selectTimeline', 'setTrackFlag',
-                    'setMediaColorRange', 'fillSlot', 'setMediaPlaceholder', 'updateMediaPath'}
 
-def _edit_engine():
-    """常驻无头引擎进程；死了自动重启（项目从盘上重开）。"""
-    if EDIT_SESSION['engine'] is not None:
-        try:
-            EDIT_SESSION['engine'].call('tools/list', {}, 15)
-            return EDIT_SESSION['engine'], EDIT_SESSION['project']
-        except Exception:
-            try:
-                EDIT_SESSION['engine'].close()
-            except Exception:
-                pass
-            EDIT_SESSION['engine'] = None
+
+def _edit_spawn():
     b = _concat_engine_binary()
     if not b:
         raise RuntimeError('concat_engine_missing')
-    roots = DLDIR + ':' + os.path.join(STATE_DIR, 'editor')
-    os.makedirs(os.path.join(STATE_DIR, 'editor', 'projects'), exist_ok=True)
-    os.makedirs(os.path.join(STATE_DIR, 'editor', 'exports'), exist_ok=True)
-    eng = ConcatEngine(b, roots)
+    log_path = os.path.join(EDITOR_ROOT, 'engine.log')
+    try:
+        os.makedirs(EDITOR_ROOT, exist_ok=True)
+        if os.path.getsize(log_path) > (2 << 20):
+            os.remove(log_path)
+    except OSError:
+        pass
+    return ConcatEngine(b, EDITOR_ROOT + ':' + DLDIR, stderr_path=log_path)
+
+
+def _edit_engine():
+    """常驻引擎进程；进程没了就重启，并把当前项目从盘上重开。
+
+    探活只看进程是否还在——以前每次请求都先发一遍 tools/list，白白多一个来回。
+    """
+    eng = EDIT_SESSION['engine']
+    if eng is not None:
+        if eng.alive():
+            return eng, EDIT_SESSION['project']
+        try:
+            eng.close()
+        except Exception:
+            pass
+        EDIT_SESSION['engine'] = None
+    os.makedirs(os.path.join(EDITOR_ROOT, 'projects'), exist_ok=True)
+    os.makedirs(os.path.join(EDITOR_ROOT, 'exports'), exist_ok=True)
+    eng = _edit_spawn()
     EDIT_SESSION['engine'] = eng
     EDIT_SESSION['last_used'] = time.time()
+    _cutout_link(eng)
     proj = EDIT_SESSION.get('project') or ''
     if proj and os.path.isdir(proj):
         eng.tool('project_open', {'path': proj}, 120)
     return eng, EDIT_SESSION['project']
 
-def _edit_apply(eng, project, command):
-    r = eng.tool('edit_apply', {'path': project, 'command': command}, 300)
-    if r['json'] is None and 'invalid' in (r['text'] or ''):
-        raise RuntimeError(r['text'][:160])
-    return r
 
-def _edit_state(eng, project):
-    return eng.tool('timeline_read', {'path': project}, 120)['json'] or {}
+def _edit_doc(eng, proj):
+    """引擎里的完整工程文档（project_get）。timeline_read 只是有损摘要：
+    flip/blend/crop/稳定开关/关键帧数值/文字样式都不回传，面板要靠全量文档同步。"""
+    return _eng(eng, 'project_get', {'path': proj}, 60).get('json') or {}
 
-def _edit_serialize(state):
-    tl = state.get('timeline', {})
-    return {'clips': [{'id': x.get('id'), 'name': x.get('name'),
-                       'kind': x.get('kind'), 'start': x.get('start'),
-                       'duration': x.get('duration'),
-                       'sourceStart': x.get('sourceStart'),
-                       'media': x.get('media')} for x in tl.get('clips', [])],
-            'duration': tl.get('duration'),
-            'media': [{'id': m.get('id'), 'name': m.get('name'),
-                       'duration': m.get('duration')} for m in state.get('media', [])],
-            'project': state.get('project')}
+
+def _edit_tl(doc):
+    p = doc.get('project') or {}
+    tls = p.get('timelines') or []
+    tid = p.get('activeTimelineId')
+    for t in tls:
+        if t.get('id') == tid:
+            return t
+    return tls[0] if tls else {}
+
+
+def _edit_clips(doc):
+    return list(_edit_tl(doc).get('clips') or [])
+
+
+def _edit_clip(doc, clip_id):
+    for c in _edit_clips(doc):
+        if c.get('id') == clip_id:
+            return c
+    return None
+
+
+def _edit_media(doc, media_id):
+    for m in (doc.get('project') or {}).get('media') or []:
+        if m.get('id') == media_id:
+            return m
+    return None
+
+
+def _edit_rel(path):
+    """容器内绝对路径 → 素材库相对路径（给前端换缩略图用）；不在库里返回空串。"""
+    try:
+        p = os.path.realpath(path or '')
+        root = os.path.realpath(DLDIR)
+        if p.startswith(root + os.sep):
+            return os.path.relpath(p, root)
+    except Exception:
+        pass
+    return ''
+
+
+_CLIP_KEYS = ('id', 'kind', 'name', 'start', 'duration', 'sourceStart', 'trackId', 'speed', 'volume',
+              'muted', 'opacity', 'scale', 'offsetX', 'offsetY', 'rotation', 'fadeIn', 'fadeOut',
+              'flipH', 'flipV', 'blend', 'crop', 'cutout', 'stabilize', 'transitionIn', 'videoEffects',
+              'filters', 'keys', 'text', 'audioStream', 'preservePitch')
+
+
+def _edit_view(eng, proj, created=None, doc=None, scan=False):
+    """给前端的一份完整状态：片段带全部属性，外加 fps/画幅/轨道/撤销重做可用性。"""
+    doc = doc if doc is not None else _edit_doc(eng, proj)
+    p = doc.get('project') or {}
+    settings = doc.get('settings') or {}
+    tl = _edit_tl(doc)
+    clips, duration = [], 0.0
+    for c in tl.get('clips') or []:
+        v = {k: c[k] for k in _CLIP_KEYS if k in c}
+        v['media'] = c.get('mediaId') or ''
+        v['track'] = c.get('trackId') or ''
+        if v.get('text') is None:
+            v.pop('text', None)
+        clips.append(v)
+        duration = max(duration, float(c.get('start') or 0) + float(c.get('duration') or 0))
+    media = []
+    for m in p.get('media') or []:
+        media.append({'id': m.get('id'), 'name': m.get('name'), 'kind': m.get('kind'),
+                      'duration': m.get('duration'), 'hasAudio': bool(m.get('hasAudio')),
+                      'width': m.get('width'), 'height': m.get('height'),
+                      'rel': _edit_rel(m.get('path'))})
+    den = float(settings.get('rateDen') or 1) or 1.0
+    if scan:
+        # 素材箱刚有新素材进来（或刚恢复工程）：缺代理的排进后台队列
+        try:
+            _proxy_scan(doc)
+        except Exception as e:
+            log.warning('proxy scan: ' + str(e)[:100])
+    view = {'ok': True, 'project': proj, 'name': settings.get('name') or os.path.basename(proj),
+            'clips': clips, 'media': media,
+            # 工程文档里的轨道不带序号（只有 timeline_read 的摘要有）：按列表顺序补上，自下而上
+            'tracks': [{'id': t.get('id'), 'index': i} for i, t in enumerate(tl.get('tracks') or [])],
+            'timelineId': tl.get('id') or '', 'fps': float(settings.get('rateNum') or 30) / den,
+            'width': settings.get('width'), 'height': settings.get('height'),
+            'duration': round(duration, 4), 'canUndo': bool(doc.get('canUndo')),
+            'canRedo': bool(doc.get('canRedo')), 'rev': EDIT_SESSION['rev'],
+            'createdId': created, 'proxy': _proxy_status()}
+    return view
+
+
+def _edit_timeline_fps(doc):
+    settings = (doc or {}).get('settings') or {}
+    den = float(settings.get('rateDen') or 1) or 1.0
+    try:
+        num = float(settings.get('rateNum') or 30)
+    except (TypeError, ValueError):
+        num = 30.0
+    return (num / den) if num > 0 else 30.0
+
+
+def _edit_visible_duration(path, duration, fps, out_fps):
+    """素材最后一帧真正画得到的时间；比容器时长短就按它收。
+
+    引擎只把素材的最后一帧画到「最后一帧时间点 + 1/时间线帧率」为止，画不满那一帧自己的时长：
+    帧率低于时间线帧率的素材（10/15fps 的录屏、延时……）容器时长比这长，导出时每段末尾就是几帧
+    黑画面（实测 5～60fps、三种时长共 15 个样本全部吻合）。把交给引擎的时长收到最后一个画得出来的
+    输出帧，黑帧就没了。
+
+    只动「最后一帧自己那点时长」里的部分，而且至少要去掉半帧才动：画面后面还接着更长音轨之类的
+    文件、普通 30/60fps 素材，时长保持原样。帧数拿不到（容器没写、或者帧数×帧间隔对不上时长，
+    多半是可变帧率）就不动——宁可留着黑帧，也不能把看得见的画面裁掉。
+    """
+    try:
+        total, frame_gap, rate = float(duration or 0), float(fps or 0), float(out_fps or 0)
+    except (TypeError, ValueError):
+        return duration
+    if total <= 0 or frame_gap <= 0 or rate <= 0:
+        return duration
+    frames = _video_facts(path)[1]
+    if frames <= 0 or abs(frames / frame_gap - total) > 0.5 / frame_gap:
+        return duration
+    # 引擎从「最后一帧时间点 + 一个输出帧」起画的是黑帧；第 k 个输出帧的时间是 k / rate
+    shown = math.ceil((frames - 1) * rate / frame_gap + 0.99) / rate
+    if shown <= 0 or shown > total - 0.5 / rate:
+        return duration
+    return shown
+
+
+def _edit_probe_media(eng, rel, out_fps=30.0):
+    """素材交给引擎前先让它自己探一遍（media_probe），拿到的描述原样作为 NewMedia。"""
+    ap = local_path(str(rel or ''))
+    if not ap or not os.path.isfile(ap):
+        raise EngineRefused('素材不存在：' + str(rel)[:80])
+    ext = os.path.splitext(ap)[1].lower()
+    if ext not in EDIT_MEDIA_EXTS:
+        raise EngineRefused('不支持的素材格式：' + ext)
+    mp = _eng(eng, 'media_probe', {'path': ap}, 120).get('json') or {}
+    if ext not in EDIT_VIDEO_EXTS:
+        kind = 'image' if ext in EDIT_IMAGE_EXTS else 'audio'
+    else:
+        kind = mp.get('kind') or 'video'
+    full = {'path': ap, 'name': os.path.basename(ap), 'kind': kind,
+            'hasAudio': bool(mp.get('audio') or mp.get('audioTracks')),
+            'duration': mp.get('duration')}
+    vid = mp.get('video') or {}
+    for k in ('width', 'height', 'frameRateFraction'):
+        if vid.get(k) is not None:
+            full[k] = vid[k]
+    if vid.get('codec'):
+        full['videoCodec'] = vid['codec']
+    if (mp.get('audio') or {}).get('codec'):
+        full['audioCodec'] = mp['audio']['codec']
+    if mp.get('audioTracks'):
+        full['audioTracks'] = mp['audioTracks']
+    if kind == 'video':
+        try:
+            num, _, den = str(vid.get('frameRateFraction') or vid.get('frameRate') or '').partition('/')
+            media_fps = float(num) / (float(den) if den else 1.0)
+        except (TypeError, ValueError, ZeroDivisionError):
+            media_fps = 0.0
+        full['duration'] = _edit_visible_duration(ap, full['duration'], media_fps, out_fps)
+    return full
+
+
+EDIT_EPS = 0.02
+# 引擎判定两片相撞的阈值在 1e-6～1e-5 秒之间（实测）；比它小的重叠它当作没发生
+EDIT_TOUCH_EPS = 1e-7
+
+
+def _edit_is_main(doc, clip):
+    """clip 是不是主画面轨上的视频。涟漪（删一段、后面整体前移）只对它生效：
+    删一条字幕不该把底下的视频剪断。"""
+    # 定格片段是静帧（image），但躺在主画面轨上，同样算主轨
+    if clip.get('kind') not in ('video', 'image'):
+        return False
+    clips = _edit_clips(doc)
+    order = [tid for _, tid in sorted((t.get('index', 0), t.get('id'))
+                                      for t in (_edit_tl(doc).get('tracks') or []))] or ['T1']
+    for tid in order:
+        if any(c.get('kind') == 'video' and c.get('trackId') == tid for c in clips):
+            return clip.get('trackId') == tid
+    return False
+
+
+def _edit_schedule_moves(cur, moves):
+    """把一批移动拆成不会互相冲突的 moveClips 命令。
+
+    引擎校验落点时看的是其它片段「移动前」的位置：落点压到谁身上，引擎就把这一片
+    挪到挡路者的结尾（实测重叠 ≥10µs 即触发，更小的当作没发生，间隙原样保留）。
+    所以这里模拟逐个落位——谁的落点被还没走的片段挡着，就先把它挪到时间轴末尾
+    以外候场，等让出位置后再落到目标。
+
+    cur: {clipId: [start, end, trackId]}，是这些移动开始执行时各片段的位置。
+    派生出来的衔接位置一律用精确算术，不做舍入：舍掉哪怕 0.2ms 都会让下一片
+    压进前一片，被引擎一路挤到整段之后。
+    """
+    dur = {cid: v[1] - v[0] for cid, v in cur.items()}
+    todo = [dict(m) for m in moves if m.get('clipId') in cur]
+    park = max([v[1] for v in cur.values()] + [m['start'] + dur[m['clipId']] for m in todo] + [0.0]) + 5.0
+    # 先试往右走的（从最右边开始），再试往左走的（从最左边开始）：多数情况一轮就落完
+    todo.sort(key=lambda m: (m['start'] < cur[m['clipId']][0],
+                             -m['start'] if m['start'] >= cur[m['clipId']][0] else m['start']))
+
+    def track_of(m):
+        return m.get('trackId') or cur[m['clipId']][2]
+
+    def overlap(m, oid):
+        v = cur[oid]
+        return min(m['start'] + dur[m['clipId']], v[1]) - max(m['start'], v[0])
+
+    def hits(oid, start, length):
+        v = cur[oid]
+        return min(start + length, v[1]) - max(start, v[0]) > EDIT_TOUCH_EPS
+
+    cmds, guard, parked = [], 0, set()
+    while todo:
+        guard += 1
+        if guard > 600:
+            raise EngineRefused('移动没能排开，请重试')
+        going = set(m['clipId'] for m in todo)
+        # 落点与已经不动的片段只差不到 20ms（多半是调用方带来的舍入误差）：贴上去——
+        # 压进了前一片的尾巴就接在它后面，探进了后一片的头就收到它前面
+        for m in todo:
+            for oid, v in cur.items():
+                if oid == m['clipId'] or v[2] != track_of(m) or oid in going:
+                    continue
+                if EDIT_TOUCH_EPS < overlap(m, oid) < EDIT_EPS:
+                    m['start'] = v[1] if v[0] < m['start'] else max(0.0, v[0] - dur[m['clipId']])
+        landed = []
+        for m in todo:
+            stuck = False
+            for oid in cur:
+                if oid == m['clipId'] or cur[oid][2] != track_of(m):
+                    continue
+                ov = overlap(m, oid)
+                # 压到谁都不行，哪怕对方稍后也要动：引擎按它此刻的位置校验，会把这一片
+                # 挤到挡路者的结尾（实测后面还紧贴着别的片段时会被一路挤到整段之后）
+                if ov > EDIT_TOUCH_EPS:
+                    stuck = True
+                    break
+            if not stuck:
+                landed.append(m)
+        if landed:
+            for m in landed:
+                cmds.append({'op': 'moveClips', 'moves': [
+                    {'clipId': m['clipId'], 'start': m['start'], 'trackId': track_of(m)}]})
+                cur[m['clipId']] = [m['start'], m['start'] + dur[m['clipId']], track_of(m)]
+                parked.discard(m['clipId'])
+                todo.remove(m)
+            continue
+        # 全被挡住了：挑一个还没去过候场区的先挪走，下一轮再落位。优先挪「挡着别人」
+        # 最多的那个——比如把最后一段拖到最前时，挪走它自己，其余的就能依次落位
+        pick, best = None, -1
+        for x in todo:
+            if x['clipId'] in parked:
+                continue
+            blocks = sum(1 for y in todo if y is not x
+                         and hits(x['clipId'], y['start'], dur[y['clipId']]))
+            if blocks > best:
+                pick, best = x, blocks
+        if pick is None:
+            raise EngineRefused('落点被其它片段占着，请先把它移开')
+        parked.add(pick['clipId'])
+        cmds.append({'op': 'moveClips', 'moves': [
+            {'clipId': pick['clipId'], 'start': park, 'trackId': track_of(pick)}]})
+        cur[pick['clipId']] = [park, park + dur[pick['clipId']], track_of(pick)]
+        park += dur[pick['clipId']] + 1.0
+    return cmds
+
+
+def _edit_apply_moves(eng, proj, moves):
+    if not moves:
+        return
+    cur = {c['id']: [c['start'], c['start'] + c['duration'], c.get('trackId') or '']
+           for c in _edit_clips(_edit_doc(eng, proj))}
+    cmds = _edit_schedule_moves(cur, moves)
+    if cmds:
+        _eng(eng, 'edit_apply', {'path': proj, 'command': cmds[0] if len(cmds) == 1
+                                 else {'op': 'batch', 'commands': cmds}}, 300)
+
+
+def _edit_cut_plan(clips, span_start, span_end, remove_ids):
+    """纯计算：把时间轴上 [span_start, span_end) 这一段拿掉之后，哪些片段删、哪些裁、哪些移到哪。
+
+      - 整段在区间之后的：前移；
+      - 整段落在区间里的（切点下方的字幕之类）：跟着一起删；
+      - 从左边跨过切点起点的：裁掉尾巴；从右边跨过终点的：裁掉头再前移；
+      - 横跨整个区间的（贯穿全程的配乐）不在这里处理——要先切两刀，见 _edit_cut_span。
+    返回 (要删的 id 集合, trimClip 命令列表, 目标位置列表)。
+    """
+    ln = span_end - span_start
+    removing, trims, moves = set(remove_ids), [], []
+    for c in clips:
+        cid = c['id']
+        if cid in removing:
+            continue
+        cs, ce = c['start'], c['start'] + c['duration']
+        if ce <= span_start + EDIT_EPS:
+            continue
+        if cs >= span_end - EDIT_EPS:
+            moves.append({'clipId': cid, 'start': max(0.0, cs - ln), 'trackId': c.get('trackId')})
+        elif cs >= span_start - EDIT_EPS and ce <= span_end + EDIT_EPS:
+            removing.add(cid)
+        elif cs < span_start - EDIT_EPS:
+            trims.append({'op': 'trimClip', 'clipId': cid, 'edge': 'end',
+                          'delta': -(ce - span_start), 'ripple': False})
+        else:
+            # 裁头后片段从区间终点开始，再整体前移 ln → 正好落在区间起点
+            trims.append({'op': 'trimClip', 'clipId': cid, 'edge': 'start',
+                          'delta': span_end - cs, 'ripple': False})
+            moves.append({'clipId': cid, 'start': max(0.0, span_start), 'trackId': c.get('trackId')})
+    return removing, trims, moves
+
+
+def _edit_cut_span(eng, proj, span_start, span_end, remove_ids):
+    """把时间轴上 [span_start, span_end) 这一段拿掉，后面的内容整体前移。"""
+    for c in _edit_clips(_edit_doc(eng, proj)):
+        cs, ce = c['start'], c['start'] + c['duration']
+        if c['id'] in remove_ids or not (cs < span_start - EDIT_EPS and ce > span_end + EDIT_EPS):
+            continue
+        # 横跨整个区间的片段（贯穿全程的配乐）：切两刀，中段随区间删掉
+        r = _eng(eng, 'edit_apply', {'path': proj, 'command': {
+            'op': 'splitClips', 'clipIds': [c['id']], 'time': span_start}}, 120)
+        tail = (r.get('json') or {}).get('createdId')
+        if tail:
+            _eng(eng, 'edit_apply', {'path': proj, 'command': {
+                'op': 'splitClips', 'clipIds': [tail], 'time': span_end}}, 120)
+    clips = _edit_clips(_edit_doc(eng, proj))
+    removing, trims, moves = _edit_cut_plan(clips, span_start, span_end, remove_ids)
+    # 删除、裁剪、移动放进同一个原子批次：撤销一步到位。
+    # 移动的起点是「删完、裁完」之后的位置，所以先把 cur 模拟出来
+    cur = {c['id']: [c['start'], c['start'] + c['duration'], c.get('trackId') or '']
+           for c in clips if c['id'] not in removing}
+    for t in trims:
+        cur[t['clipId']][0 if t['edge'] == 'start' else 1] += t['delta']
+    cmds = ([{'op': 'removeClips', 'clipIds': sorted(removing)}] if removing else []) + trims \
+        + _edit_schedule_moves(cur, moves)
+    if cmds:
+        _eng(eng, 'edit_apply', {'path': proj, 'command': cmds[0] if len(cmds) == 1
+                                 else {'op': 'batch', 'commands': cmds}}, 300)
+
+
+def _edit_insert_span(eng, proj, at, length, skip):
+    """在 at 处插入 length 秒空位：之后的片段整体后移；横跨 at 的片段切一刀，
+    右半段跟着后移（片段放慢变长时用）。"""
+    moves = []
+    for c in _edit_clips(_edit_doc(eng, proj)):
+        if c['id'] in skip:
+            continue
+        cs, ce = c['start'], c['start'] + c['duration']
+        if cs >= at - EDIT_EPS:
+            moves.append({'clipId': c['id'], 'start': cs + length, 'trackId': c.get('trackId')})
+        elif ce > at + EDIT_EPS:
+            r = _eng(eng, 'edit_apply', {'path': proj, 'command': {
+                'op': 'splitClips', 'clipIds': [c['id']], 'time': at}}, 120)
+            rest = (r.get('json') or {}).get('createdId')
+            if rest:
+                moves.append({'clipId': rest, 'start': at + length, 'trackId': c.get('trackId')})
+    _edit_apply_moves(eng, proj, moves)
+
+
+def _edit_ripple(eng, proj, command, doc):
+    op = command.get('op')
+    if op == 'smartMove':
+        # 拖拽重排：一批移动，不带单个片段 id
+        moves = command.get('moves')
+        if not isinstance(moves, list) or not 1 <= len(moves) <= 300:
+            raise EngineRefused('移动参数无效')
+        _edit_apply_moves(eng, proj, moves)
+        return
+    clip = _edit_clip(doc, command.get('clipId'))
+    if not clip:
+        raise EngineRefused('片段已不存在，请刷新')
+    if op == 'rippleSpeed':
+        speed = float(command.get('speed') or 0)
+        if not 0.0625 <= speed <= 16:
+            raise EngineRefused('变速范围是 0.0625 到 16 倍')
+        old_end = clip['start'] + clip['duration']
+        _eng(eng, 'edit_apply', {'path': proj, 'command': {
+            'op': 'setClipSpeed', 'clipId': clip['id'], 'speed': speed, 'ripple': False}}, 120)
+        if _edit_is_main(doc, clip):
+            now = _edit_clip(_edit_doc(eng, proj), clip['id'])
+            new_end = now['start'] + now['duration']
+            if new_end < old_end - 0.01:
+                _edit_cut_span(eng, proj, new_end, old_end, set())
+            elif new_end > old_end + 0.01:
+                _edit_insert_span(eng, proj, old_end, new_end - old_end, {clip['id']})
+        return
+    if op == 'rippleRemove':
+        if _edit_is_main(doc, clip):
+            _edit_cut_span(eng, proj, clip['start'], clip['start'] + clip['duration'], {clip['id']})
+        else:
+            _eng(eng, 'edit_apply', {'path': proj, 'command': {
+                'op': 'removeClips', 'clipIds': [clip['id']]}}, 120)
+        return
+    if clip.get('kind') not in ('video', 'image'):
+        raise EngineRefused('只能拖动视频片段的边缘来裁剪')
+    edge = command.get('edge')
+    if edge not in ('start', 'end'):
+        raise EngineRefused('裁剪方向无效')
+    # 最多裁到只剩 0.1s
+    delta = min(abs(float(command.get('delta') or 0)), max(0.0, clip['duration'] - 0.1))
+    if delta <= 0.01:
+        raise EngineRefused('裁剪量太小')
+    end = clip['start'] + clip['duration']
+    if not _edit_is_main(doc, clip):
+        _eng(eng, 'edit_apply', {'path': proj, 'command': {
+            'op': 'trimClip', 'clipId': clip['id'], 'edge': edge,
+            'delta': delta if edge == 'start' else -delta, 'ripple': False}}, 120)
+    elif edge == 'start':
+        _edit_cut_span(eng, proj, clip['start'], clip['start'] + delta, set())
+    else:
+        _edit_cut_span(eng, proj, end - delta, end, set())
+
+
+def _edit_freeze(eng, proj, command, doc):
+    """定格：从源片抽出播放头那一帧存进工程，作为静帧素材交给 freezeFrame。
+    引擎不带静帧文件的 freezeFrame 是静默空操作。"""
+    clip = _edit_clip(doc, command.get('clipId'))
+    if not clip or clip.get('kind') != 'video':
+        raise EngineRefused('定格只适用于视频片段')
+    t = float(command.get('time') or 0)
+    if not clip['start'] + 0.05 < t < clip['start'] + clip['duration'] - 0.05:
+        raise EngineRefused('播放头不在片段内部')
+    dur = max(0.2, min(30.0, float(command.get('duration') or 2.0)))
+    media = _edit_media(doc, clip.get('mediaId')) or {}
+    src = media.get('path')
+    if not src or not os.path.isfile(src):
+        raise EngineRefused('素材文件不存在')
+    speed = float(clip.get('speed') or 1) or 1.0
+    src_t = max(0.0, float(clip.get('sourceStart') or 0) + (t - clip['start']) * speed)
+    still_dir = os.path.join(proj, 'media')
+    os.makedirs(still_dir, exist_ok=True)
+    still = os.path.join(still_dir, 'freeze-%d.jpg' % int(time.time() * 1000))
+    rr = run(['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-ss', '%.3f' % src_t,
+              '-i', src, '-frames:v', '1', '-q:v', '2', still], 180)
+    if rr.returncode != 0 or not os.path.isfile(still) or os.path.getsize(still) == 0:
+        raise EngineRefused('定格抽帧失败')
+    new = {'path': still, 'name': os.path.basename(still), 'kind': 'image',
+           'hasAudio': False, 'duration': None}
+    try:
+        mp = (_eng(eng, 'media_probe', {'path': still}, 60).get('json') or {}).get('video') or {}
+        for k in ('width', 'height'):
+            if mp.get(k):
+                new[k] = mp[k]
+    except EngineRefused:
+        pass
+    return {'op': 'freezeFrame', 'clipId': clip['id'], 'time': t, 'duration': dur, 'still': new}
+
+
+def _edit_import(eng, proj, command, doc):
+    """剪映式导入：勾选的素材按顺序直接排到时间轴末尾（或指定位置）。
+    batch 只回报最后一个 createdId，拿不到每条素材的 id，所以先逐条导入再统一排布。"""
+    rels = []
+    for rel in (command.get('paths') or [])[:60]:
+        rel = str(rel)
+        if rel not in rels:
+            rels.append(rel)
+    start = max(0.0, float(command.get('start') or 0))
+    if not rels:
+        raise EngineRefused('没有选择素材')
+    by_path = {m.get('path'): m['id'] for m in (doc.get('project') or {}).get('media') or []}
+    loc = local_files()
+    for rel in rels:
+        ap = loc.get(rel, {}).get('path')
+        if not ap:
+            continue
+        if ap in by_path:
+            continue
+        item = _edit_probe_media(eng, rel, _edit_timeline_fps(doc))
+        r = _eng(eng, 'edit_apply', {'path': proj, 'command': {'op': 'addMedia', 'item': item}}, 300)
+        cid = (r.get('json') or {}).get('createdId')
+        if not cid:
+            raise EngineRefused('素材导入失败：' + item['name'])
+        by_path[item['path']] = cid
+    ids = [by_path[loc[r]['path']] for r in rels if r in loc and loc[r]['path'] in by_path]
+    if not ids:
+        raise EngineRefused('素材导入失败')
+    _eng(eng, 'edit_apply', {'path': proj, 'command': {
+        'op': 'addClipsInSequence', 'mediaIds': ids, 'start': start}}, 300)
+
+
+EDIT_LOCAL_OPS = {'rippleRemove', 'rippleTrim', 'rippleSpeed', 'smartMove', 'freezeFrame', 'setTimelineBackground',
+               'addMedia', 'importClips'}
+EDIT_ALLOWED_OPS = {
+    'addMedia', 'removeMedia', 'addClip', 'addClipAtFirstFree', 'addClipsInSequence',
+    'addTextClip', 'addShapeClip', 'addLayerClip', 'addTransitionClip', 'addTrack', 'removeTrack',
+    'moveClips', 'trimClip', 'splitClips', 'removeClips', 'updateClip', 'setClipSpeed',
+    'setClipSpeedCurve', 'freezeFrame', 'mergeClips', 'setClipEnhanced', 'setTimelineVideo',
+    'setTimelineBackground', 'setTimelineLinkage', 'setClipTransform', 'setClipKey',
+    'clearClipKey', 'clearClipKeys', 'setEffectKey', 'clearEffectKey', 'clearEffectKeys',
+    'setClipCutout', 'setClipStabilize', 'addCutoutStroke', 'detachAudio', 'reattachAudio',
+    'setMediaColorRange', 'frameClip', 'styleTextRange', 'clearTextStyles', 'batch',
+}
+# 这些命令一定会造出新东西；引擎却没给 createdId，就说明它把它当成了空操作
+EDIT_CREATING_OPS = {'addMedia', 'addClip', 'addClipAtFirstFree', 'addTextClip', 'freezeFrame',
+                     'detachAudio', 'addLayerClip', 'addTransitionClip', 'addClipsInSequence'}
+
+
+def _edit_command_allowed(command, depth=0):
+    if not isinstance(command, dict):
+        return False
+    op = command.get('op')
+    if op == 'batch':
+        cmds = command.get('commands')
+        if depth >= 1 or not isinstance(cmds, list) or not 1 <= len(cmds) <= 200:
+            return False
+        return all(_edit_command_allowed(c, depth + 1) for c in cmds)
+    return op in EDIT_ALLOWED_OPS or op in EDIT_LOCAL_OPS
+
+
+def _edit_fill_text(command, doc, texts):
+    """updateClip 的 patch.text 引擎是整体替换，不是增量：只给改动的字段，文字内容会被换成默认的
+    「Your text」，没给的样式（字号、描边…）全部回到默认。这里把片段现有的文字样式补齐，再覆盖要改的字段。"""
+    cmd = dict(command)
+    patch = cmd.get('patch')
+    if not isinstance(patch, dict) or not isinstance(patch.get('text'), dict):
+        return cmd
+    cid = command.get('clipId')
+    if cid not in texts:
+        texts[cid] = {}
+        for c in _edit_tl(doc).get('clips') or []:
+            if c.get('id') == cid and isinstance(c.get('text'), dict):
+                texts[cid] = c['text']
+                break
+    cmd['patch'] = dict(patch, text=dict(texts[cid], **patch['text']))
+    texts[cid] = cmd['patch']['text']      # 同一个 batch 里再改这个片段时，接着这份往下补
+    return cmd
+
+
+def _edit_prepare(eng, proj, command, doc, texts=None):
+    """把前端命令改写成最终发给引擎的命令列表；嵌套 batch 展平成一层。"""
+    op = command.get('op')
+    texts = {} if texts is None else texts
+    if op == 'batch':
+        out = []
+        for sub in command.get('commands') or []:
+            out.extend(_edit_prepare(eng, proj, sub, doc, texts))
+        return out
+    if op == 'addMedia':
+        item = command.get('item')
+        return [{'op': 'addMedia', 'item': _edit_probe_media(
+            eng, item.get('path') if isinstance(item, dict) else item, _edit_timeline_fps(doc))}]
+    if op == 'setTimelineBackground':
+        bg = command.get('background')
+        if not isinstance(bg, dict) or bg.get('kind') not in ('none', 'blur', 'color'):
+            raise EngineRefused('背景参数无效')
+        bg = dict(bg)
+        if bg['kind'] == 'blur':
+            bg.setdefault('amount', 0.5)
+        if bg['kind'] == 'color' and not re.match(r'^#[0-9a-fA-F]{6}$', str(bg.get('color') or '')):
+            raise EngineRefused('背景色格式无效')
+        return [{'op': 'setTimelineBackground', 'timelineId': _edit_tl(doc).get('id'), 'background': bg}]
+    if op == 'freezeFrame':
+        return [_edit_freeze(eng, proj, command, doc)]
+    if op == 'updateClip':
+        return [_edit_fill_text(command, doc, texts)]
+    return [dict(command)]
+
+
+def _edit_exec(eng, proj, command, doc=None):
+    """执行一条前端命令，返回引擎新造出的 id（没有则为 None）。"""
+    doc = doc if doc is not None else _edit_doc(eng, proj)
+    if command.get('op') == 'importClips':
+        _edit_import(eng, proj, command, doc)
+        return None
+    if command.get('op') in ('rippleRemove', 'rippleTrim', 'rippleSpeed', 'smartMove'):
+        _edit_ripple(eng, proj, command, doc)
+        return None
+    cmds = _edit_prepare(eng, proj, command, doc)
+    final = cmds[0] if len(cmds) == 1 else {'op': 'batch', 'commands': cmds}
+    r = _eng(eng, 'edit_apply', {'path': proj, 'command': final}, 300)
+    created = (r.get('json') or {}).get('createdId')
+    if final.get('op') in EDIT_CREATING_OPS and not created:
+        raise EngineRefused('操作未生效')
+    return created
+
+
+def _edit_save(eng, proj):
+    _eng(eng, 'project_save', {'path': proj}, 120)
+    _edit_last_set(proj)
+    EDIT_SESSION['last_used'] = time.time()
+    EDIT_SESSION['rev'] += 1
+
 
 @app.route('/api/editor/open', methods=['POST'])
 def api_editor_open():
+    """把若干素材按顺序铺进一个新工程（旧入口，保留给外部调用方）。"""
     paths = [str(x) for x in (request.json or {}).get('paths') or []][:60]
-    vids = [p for p in paths if p.lower().endswith(('.mp4', '.mov')) and local_path(p)]
+    vids = [p for p in paths if p.lower().endswith(EDIT_VIDEO_EXTS) and local_path(p)]
     if not vids:
         return jsonify({'ok': False, 'error': 'no_videos'}), 400
-    b = _concat_engine_binary()
-    if not b:
-        return jsonify({'ok': False, 'error': 'concat_engine_missing'}), 400
     with EDIT_SESSION['lock']:
         try:
-            # 关旧会话
             if EDIT_SESSION['engine'] is not None:
                 try:
                     if EDIT_SESSION['project']:
                         EDIT_SESSION['engine'].tool('project_close',
-                            {'path': EDIT_SESSION['project'], 'save': True}, 60)
+                                                    {'path': EDIT_SESSION['project'], 'save': True}, 60)
                     EDIT_SESSION['engine'].close()
                 except Exception:
                     pass
-                EDIT_SESSION['engine'] = None
-            root = os.path.join(STATE_DIR, 'editor')
-            os.makedirs(os.path.join(root, 'projects'), exist_ok=True)
-            os.makedirs(os.path.join(root, 'exports'), exist_ok=True)
-            eng = ConcatEngine(b, root + ':' + DLDIR)
-            name = 'workbench-%s' % time.strftime('%Y%m%d-%H%M%S')
-            r = eng.tool('project_create', {'location': os.path.join(root, 'projects'),
-                                            'name': name}, 60)
-            proj = os.path.join(root, 'projects', name)
-            ids = []
-            for p in vids:
-                ap = local_path(p)
-                r = eng.tool('media_import', {'path': proj, 'file': ap}, 600)
-                cid = (r['json'] or {}).get('createdId')
-                if not cid:
-                    raise RuntimeError('import_failed:' + os.path.basename(p))
-                ids.append(cid)
-            r = eng.tool('edit_apply', {'path': proj, 'command': {
-                'op': 'addClipsInSequence', 'mediaIds': ids, 'start': 0}}, 300)
-            eng.tool('project_save', {'path': proj}, 120)
-            EDIT_SESSION.update({'engine': eng, 'project': proj,
-                                 'last_used': time.time(), 'error': ''})
-            _edit_last_set(proj)
-            state = _edit_state(eng, proj)
-            return jsonify({'ok': True, **_edit_serialize(state),
-                            'project': proj})
-        except Exception as e:
-            log.warning('editor open: ' + str(e)[:160])
-            try:
-                if EDIT_SESSION['engine'] is not None:
-                    EDIT_SESSION['engine'].close()
-            except Exception:
-                pass
             EDIT_SESSION['engine'] = None
+            eng = _edit_spawn()
+            EDIT_SESSION['engine'] = eng
+            name = _edit_proj_name((request.json or {}).get('name')) or time.strftime('workbench-%Y%m%d-%H%M%S')
+            proj = os.path.join(EDITOR_ROOT, 'projects', name)
+            _eng(eng, 'project_create', {'location': os.path.join(EDITOR_ROOT, 'projects'),
+                                         'name': name}, 60)
+            EDIT_SESSION['project'] = proj
+            _edit_exec(eng, proj, {'op': 'importClips', 'paths': vids, 'start': 0})
+            _edit_save(eng, proj)
+            return jsonify(_edit_view(eng, proj, scan=True))
+        except (EngineRefused, RuntimeError) as e:
+            log.warning('editor open: ' + str(e)[:160])
             return jsonify({'ok': False, 'error': str(e)[:160]}), 500
+
 
 @app.route('/api/editor/state')
 def api_editor_state():
@@ -3880,185 +4706,1184 @@ def api_editor_state():
         if EDIT_SESSION['engine'] is None:
             return jsonify({'ok': False, 'error': 'no_session'}), 400
         eng, proj = _edit_engine()
-        state = _edit_state(eng, proj)
-        return jsonify({'ok': True, **_edit_serialize(state), 'project': proj})
+        return jsonify(_edit_view(eng, proj))
+
 
 @app.route('/api/editor/cmd', methods=['POST'])
 def api_editor_cmd():
     command = request.json or {}
-    op = command.get('op')
-    if op not in EDIT_ALLOWED_OPS:
+    if not _edit_command_allowed(command):
+        return jsonify({'ok': False, 'error': 'op_not_allowed'}), 400
+    if command.get('op') == 'importClips' and not isinstance(command.get('paths'), list):
         return jsonify({'ok': False, 'error': 'op_not_allowed'}), 400
     with EDIT_SESSION['lock']:
         if EDIT_SESSION['engine'] is None:
             return jsonify({'ok': False, 'error': 'no_session'}), 400
-        eng, proj = _edit_engine()
-        command = dict(command)
-        command['op'] = op
-        if op == 'addMedia' and command.get('item') is not None:
-            item = command['item']
-            rel = item.get('path') if isinstance(item, dict) else str(item)
-            ap = local_path(rel)
-            if ap and os.path.isfile(ap):
-                w, h, fps, dur = _concat_probe(ap)
-                has_audio = False
-                rr = run(['ffprobe', '-v', 'error', '-select_streams', 'a',
-                          '-show_entries', 'stream=codec_type', '-of', 'json', ap], 30)
-                try:
-                    has_audio = len(json.loads(rr.stdout or '{}').get('streams', [])) > 0
-                except Exception:
-                    pass
-                nm = os.path.basename(ap)
-                kind = 'video' if nm.lower().endswith(('.mp4', '.mov')) else 'photo'
-                full = {'path': ap, 'name': nm, 'kind': kind, 'hasAudio': has_audio,
-                        'duration': dur or 0}
-                if w: full['width'] = w
-                if h: full['height'] = h
-                if fps: full['frameRate'] = fps
-                command['item'] = full
         try:
-            r = _edit_apply(eng, proj, command)
-            eng.tool('project_save', {'path': proj}, 120)
-            _edit_last_set(proj)
+            eng, proj = _edit_engine()
+            created = _edit_exec(eng, proj, command)
+            _edit_save(eng, proj)
+        except EngineRefused as e:
+            return jsonify({'ok': False, 'error': '引擎拒绝：' + str(e)[:200]}), 400
         except RuntimeError as e:
-            return jsonify({'ok': False, 'error': str(e)[:200]}), 400
-        EDIT_SESSION['last_used'] = time.time()
-        state = _edit_state(eng, proj)
-        return jsonify({'ok': True, **_edit_serialize(state), 'project': proj})
+            log.warning('editor cmd %s: %s' % (command.get('op'), str(e)[:160]))
+            return jsonify({'ok': False, 'error': str(e)[:200]}), 500
+        return jsonify(_edit_view(eng, proj, created,
+                                  scan=command.get('op') in ('importClips', 'addMedia')))
 
-@app.route('/api/editor/undo', methods=['POST'])
-def api_editor_undo():
+
+def _edit_history(method):
     with EDIT_SESSION['lock']:
         if EDIT_SESSION['engine'] is None:
             return jsonify({'ok': False, 'error': 'no_session'}), 400
-        eng, proj = _edit_engine()
-        eng.tool('edit_undo', {'path': proj}, 120)
-        state = _edit_state(eng, proj)
-        return jsonify({'ok': True, **_edit_serialize(state), 'project': proj})
+        try:
+            eng, proj = _edit_engine()
+            _eng(eng, method, {'path': proj}, 120)
+            _edit_save(eng, proj)
+        except (EngineRefused, RuntimeError) as e:
+            return jsonify({'ok': False, 'error': str(e)[:200]}), 400
+        return jsonify(_edit_view(eng, proj))
+
+
+@app.route('/api/editor/undo', methods=['POST'])
+def api_editor_undo():
+    return _edit_history('edit_undo')
+
+
+@app.route('/api/editor/redo', methods=['POST'])
+def api_editor_redo():
+    return _edit_history('edit_redo')
+
+
+PREVIEW_GEN = {'n': 0, 'lk': threading.Lock()}
+
+# ---- 预览：独立引擎 + 代理素材 ----
+# 真实素材（4K HEVC、关键帧间隔 2 秒）每取一帧都要从关键帧解码到目标帧：x86 NAS 上实测
+# 1～5 秒一帧，连续渲染还会把引擎内存吃到 3GB 以上；预览和编辑命令共用一个引擎时，
+# 编辑还会被正在渲染的预览挡住。所以：
+#   · 后台给素材转一份 720p、每 12 帧一个关键帧的代理（帧数、时间戳与原片逐帧一致）；
+#   · 预览交给单独一个引擎进程，渲染的是「预览工程」——工程文档的副本，有代理的素材
+#     指向代理，其余字段（宽高、时长、片段）原样。编辑和导出永远不经过这个进程；
+#   · 代理没好之前，那份素材照旧用原片预览（慢，但能用）；导出始终用原片。
+PREVIEW_PROJECT = os.path.join(EDITOR_ROOT, 'preview-project')
+# loaded：预览引擎手里是否正开着一个工程。对已打开的工程再发 open 不会重新读盘，重开前必须先 close。
+PREVIEW = {'engine': None, 'loaded': False, 'rev': -2, 'gen': -1, 'project': '', 'lock': threading.Lock()}
+PROXY_DIR = os.path.join(EDITOR_ROOT, 'proxies')
+PROXY_HEIGHT = 720
+PROXY_GOP = 12
+PROXY_MARK = 'luna-sync-proxy'      # 写进代理元数据，用来认领上次没跑完的转码进程
+PROXY = {'lk': threading.Lock(), 'queue': [], 'active': None, 'busy': False, 'gen': 0}
+_PROXY_VALID = {}
+_PROXY_FAILED = set()
+
+
+def _proxy_file(src):
+    """代理文件名由「原片路径 + 大小 + 修改时间」算出来：原片一换，旧代理自然对不上。"""
+    try:
+        st = os.stat(src)
+    except OSError:
+        return None
+    key = '%s|%d|%d' % (os.path.realpath(src), st.st_size, st.st_mtime_ns)
+    return os.path.join(PROXY_DIR, hashlib.sha1(key.encode('utf-8')).hexdigest()[:24] + '.mp4')
+
+
+def _video_facts(path):
+    """(时长, 帧数)；容器没写帧数元数据时帧数为 0。"""
+    r = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+             'stream=nb_frames,duration:format=duration', '-of', 'json', path], 60)
+    try:
+        data = json.loads(r.stdout or '{}')
+    except ValueError:
+        return 0.0, 0
+    stream = (data.get('streams') or [{}])[0]
+    try:
+        duration = float(stream.get('duration') or (data.get('format') or {}).get('duration') or 0)
+    except (TypeError, ValueError):
+        duration = 0.0
+    try:
+        frames = int(stream.get('nb_frames') or 0)
+    except (TypeError, ValueError):
+        frames = 0
+    return duration, frames
+
+
+def _video_fps(path):
+    r = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+             'stream=r_frame_rate', '-of', 'json', path], 60)
+    try:
+        num, den = json.loads(r.stdout or '{}')['streams'][0]['r_frame_rate'].split('/')
+        return float(num) / float(den)
+    except (ValueError, KeyError, IndexError, TypeError, ZeroDivisionError):
+        return 0.0
+
+
+def _decoded_frames(path):
+    """真正解码数出来的帧数。只对代理用：720p 解码很快，原片不动。"""
+    r = run(['ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v:0', '-show_entries',
+             'stream=nb_read_frames', '-of', 'json', path], 600)
+    try:
+        return int(json.loads(r.stdout or '{}')['streams'][0]['nb_read_frames'])
+    except (ValueError, KeyError, IndexError, TypeError):
+        return 0
+
+
+PROXY_SAMPLE_SEC = 8.0        # 帧数对不上时，只解码代理开头这么长来量真实帧率（720p 约 0.1~0.3 秒）
+
+
+def _proxy_sample_fps(path, seconds=PROXY_SAMPLE_SEC):
+    """解码代理的开头几秒，量出它真实的帧率（每秒多少帧）；量不出来返回 0。
+
+    只读开头 seconds 秒（整条不够长就整条读），所以耗时和素材多长无关。"""
+    r = run(['ffprobe', '-v', 'error', '-count_frames', '-select_streams', 'v:0', '-read_intervals', '%%+%.2f' % seconds,      # ffprobe 的区间写法是「%+秒数」，百分号本身要写成 %%
+             '-show_entries', 'stream=nb_read_frames:format=duration', '-of', 'json', path], 120)
+    try:
+        data = json.loads(r.stdout or '{}')
+        n = int((data.get('streams') or [{}])[0].get('nb_read_frames') or 0)
+        total = float((data.get('format') or {}).get('duration') or 0)
+    except (ValueError, TypeError):
+        return 0.0
+    covered = min(seconds, total) if total > 0 else seconds
+    return (n / covered) if n and covered > 0 else 0.0
+
+
+def _proxy_consistent(src, proxy):
+    """代理必须和原片一样长、一样多帧——时间轴上的每一帧都要对得上。
+
+    这个函数会在「打开工程」的会话锁里同步执行（素材箱里每段素材各查一次，结果按代理缓存在内存里，
+    每次启动后第一次打开含这段素材的工程时查），所以里面不能有耗时和解码量随素材长度涨的操作。"""
+    src_dur, src_frames = _video_facts(src)
+    dur, frames = _video_facts(proxy)
+    if not src_dur or not dur or abs(src_dur - dur) > max(0.05, src_dur * 0.001):
+        return False
+    if not (src_frames and frames) or src_frames == frames:
+        return True
+    # 两边容器里记的帧数对不上，不一定是代理的问题：流拷贝剪出来的片子，元数据里的帧数
+    # 常常不准（实测有写着 754、实际 634 的）。以前直接判失败，这类素材就永远用不上代理。
+    # 差一两帧是最常见的（真机素材：原片记 19888、代理记 19889），直接算一致。
+    # 差得多的，量代理的真实帧率，和原片的帧率对——只解码代理开头几秒。
+    # （原先的做法是把代理整段解码一遍数帧：一条 5 分钟的素材要 25 秒，而这是在打开工程的会话锁里同步做的，
+    #   升级或重启后第一次打开含两条这种素材的工程要卡 53 秒，期间所有剪辑操作都在排队——2026-12-05 真机实测。）
+    if abs(src_frames - frames) <= max(2, src_frames // 1000):
+        return True
+    fps, measured = _video_fps(src), _proxy_sample_fps(proxy)
+    return bool(fps and measured and abs(measured - fps) <= max(0.3, fps * 0.005))
+
+
+def _proxy_usable(src):
+    """这份素材的代理现在能不能用；能用就返回代理路径。"""
+    dst = _proxy_file(src)
+    if not dst or not os.path.isfile(dst):
+        return None
+    if dst not in _PROXY_VALID:
+        try:
+            _PROXY_VALID[dst] = os.path.getsize(dst) > 0 and _proxy_consistent(src, dst)
+        except Exception as e:
+            log.warning('proxy verify: ' + str(e)[:100])
+            _PROXY_VALID[dst] = False
+    return dst if _PROXY_VALID[dst] else None
+
+
+def _proxy_needed(media):
+    if media.get('kind') != 'video':
+        return False
+    src = media.get('path') or ''
+    try:
+        inside = os.path.realpath(src).startswith(os.path.realpath(DLDIR) + os.sep)
+    except Exception:
+        inside = False
+    if not src or not inside or not os.path.isfile(src):
+        return False        # 只给素材库里的视频做（定格静帧等本来就是小文件）
+    # 720p 以内的 H.264 取帧本来就快，不值得再转一遍
+    heavy = int(media.get('height') or 0) > PROXY_HEIGHT
+    codec = str(media.get('videoCodec') or '').lower()
+    return heavy or codec in ('hevc', 'h265', 'av1', 'vvc')
+
+
+def _proxy_enqueue(src):
+    dst = _proxy_file(src)
+    if not dst or os.path.isfile(dst) or dst in _PROXY_FAILED:
+        return
+    with PROXY['lk']:
+        waiting = [job[0] for job in PROXY['queue']]
+        if PROXY['active']:
+            waiting.append(PROXY['active']['src'])
+        if src in waiting:
+            return
+        PROXY['queue'].append((src, dst))
+        start = not PROXY['busy']
+        PROXY['busy'] = True
+    if start:
+        threading.Thread(target=_proxy_worker, daemon=True).start()
+
+
+def _proxy_status():
+    with PROXY['lk']:
+        return {'active': dict(PROXY['active']) if PROXY['active'] else None,
+                'queued': len(PROXY['queue'])}
+
+
+def _proxy_scan(doc):
+    """素材箱里还缺代理的素材，排进后台队列。"""
+    for m in (doc.get('project') or {}).get('media') or []:
+        if _proxy_needed(m) and not _proxy_usable(m.get('path') or ''):
+            _proxy_enqueue(m.get('path') or '')
+
+
+def _proxy_make(src, dst):
+    """把原片转成代理。耗时取决于解码原片（4K HEVC 约为片长的 3～4 倍），所以让出优先级、
+    限制线程数，别和界面、剪辑引擎抢 CPU。"""
+    os.makedirs(PROXY_DIR, exist_ok=True)
+    # 临时文件要保留 .mp4 扩展名：ffmpeg 按扩展名认封装格式，叫 .part 会直接拒收
+    tmp = '%s.%d.part.mp4' % (dst[:-4], os.getpid())
+    threads = max(2, min(6, (os.cpu_count() or 4) - 2))
+    env = dict(os.environ)
+    for k in ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'):
+        env.pop(k, None)
+    nice = ['nice', '-n', '10'] if shutil.which('nice') else []
+    head = nice + ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error', '-progress', 'pipe:1',
+                   '-noautorotate', '-i', src]
+    video = ['-vf', 'scale=trunc(iw*%d/ih/2)*2:%d' % (PROXY_HEIGHT, PROXY_HEIGHT),
+             '-c:v', 'libx264', '-preset', 'superfast', '-crf', '28',
+             '-g', str(PROXY_GOP), '-keyint_min', str(PROXY_GOP), '-sc_threshold', '0',
+             '-pix_fmt', 'yuv420p', '-threads', str(threads),
+             '-metadata', 'comment=' + PROXY_MARK, '-movflags', '+faststart']
+    duration, _ = _video_facts(src)
+    last_error = 'proxy_failed'
+    proc = None
+    # 音轨原样复制（时间轴对齐靠它）；个别编码进不了 MP4 时退一步不要音轨
+    for audio in (['-map', '0:v:0', '-map', '0:a?', '-c:a', 'copy'], ['-map', '0:v:0', '-an']):
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        proc = subprocess.Popen(head + audio + video + [tmp], stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, env=env)
+        try:
+            for line in proc.stdout:        # -progress 每半秒吐一行 out_time=HH:MM:SS.ffffff
+                if line.startswith('out_time='):
+                    try:
+                        hh, mm, ss = line[9:].strip().split(':')
+                        done = int(hh) * 3600 + int(mm) * 60 + float(ss)
+                    except ValueError:
+                        continue
+                    if duration > 0:
+                        with PROXY['lk']:
+                            if PROXY['active'] and PROXY['active']['src'] == src:
+                                PROXY['active']['pct'] = int(min(99, done * 100 / duration))
+        finally:
+            err = proc.stderr.read()
+            proc.wait()
+        if proc.returncode == 0 and os.path.isfile(tmp) and os.path.getsize(tmp) > 0:
+            break
+        last_error = (err.strip().splitlines() or ['proxy_failed'])[-1][:120]
+    if proc.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) == 0:
+        _proxy_drop(tmp)
+        raise RuntimeError(last_error)
+    if not _proxy_consistent(src, tmp):
+        _proxy_drop(tmp)
+        raise RuntimeError('proxy_misaligned')
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, dst)
+
+
+def _proxy_drop(path):
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
+def _proxy_worker():
+    while True:
+        with PROXY['lk']:
+            if not PROXY['queue']:
+                PROXY['busy'] = False
+                PROXY['active'] = None
+                return
+            src, dst = PROXY['queue'].pop(0)
+            PROXY['active'] = {'src': src, 'name': os.path.basename(src), 'pct': 0}
+        try:
+            _proxy_make(src, dst)
+            _PROXY_VALID[dst] = True
+            _PROXY_FAILED.discard(dst)
+            with PROXY['lk']:
+                PROXY['gen'] += 1       # 预览工程要重新镜像一次才会用上它
+            addlog('预览代理已生成：' + os.path.basename(src))
+        except Exception as e:
+            _PROXY_FAILED.add(dst)     # 本次运行内不再重试，免得每条命令都去撞同一个失败
+            log.warning('proxy %s: %s' % (os.path.basename(src), str(e)[:140]))
+
+
+def _proxy_init():
+    """启动时收尾：清掉上次没写完的半截代理，认领上次没跑完的转码进程。"""
+    try:
+        os.makedirs(PROXY_DIR, exist_ok=True)
+        for name in os.listdir(PROXY_DIR):
+            if '.part' in name:
+                _proxy_drop(os.path.join(PROXY_DIR, name))
+    except OSError:
+        pass
+    try:
+        # 模式里带个 [c]，免得 pkill 匹配到自己的命令行
+        subprocess.run(['pkill', '-f', PROXY_MARK[:9] + '[c]' + PROXY_MARK[10:]],
+                       capture_output=True, timeout=10)
+    except Exception:
+        pass
+
+
+_proxy_init()
+
+
+def _export_is_playable(path):
+    """成片文件写完整了没有：读得出时长算完整。导出中途被打断的文件缺收尾信息，读不出时长。"""
+    try:
+        return float(_video_duration(path) or 0) > 0
+    except (TypeError, ValueError):
+        return False
+
+
+def _same_content(a, b):
+    """两个文件是不是逐字节相同（边读边比，不整份读进内存）。读不了的按不同处理：宁可多放一份，不能误删。"""
+    try:
+        with open(a, 'rb') as fa, open(b, 'rb') as fb:
+            while True:
+                ca, cb = fa.read(1 << 20), fb.read(1 << 20)
+                if ca != cb:
+                    return False
+                if not ca:
+                    return True
+    except OSError:
+        return False
+
+
+def _library_twin(path, out_dir):
+    """素材库这个文件夹里是不是已经有一部和 path 逐字节相同的成片；有就返回它的路径。
+
+    真机上就有这种情形（2026-12-05 实测）：一部 32 秒的成片导出完成后没搬进素材库，用户没看到成片、后来又导了三次，
+    素材库里三部和它逐字节相同。把这份「丢失的」再补进去就是第四份重复的。"""
+    try:
+        size = os.path.getsize(path)
+        names = os.listdir(out_dir)
+    except OSError:
+        return None
+    for name in names:
+        other = os.path.join(out_dir, name)
+        try:
+            if not os.path.isfile(other) or os.path.getsize(other) != size:
+                continue
+        except OSError:
+            continue
+        if _same_content(path, other):
+            return other
+    return None
+
+
+def _exports_recover(names):
+    """把上次没走完的导出收尾（启动后在后台跑）。
+
+    导出中途应用被停掉（升级、重启），引擎写在 exports/ 的文件没人管。真机上留着 4 个共 2.1GB（2026-12-05 实测）：
+    两个是引擎的隐藏临时文件（写了一半），另两个是完整能播的成片——其中一个 28 分钟——只是没来得及搬进素材库的「剪辑」。
+    所以不能整个目录清掉：写了一半的删，完整的补搬进「剪辑」。
+    """
+    if not privacy_accepted():
+        return
+    removed = delivered = duplicates = 0
+    for name in names:
+        if not privacy_accepted():
+            break               # 收尾到一半用户撤回了授权：剩下的不动
+        path = os.path.join(EDITOR_ROOT, 'exports', name)
+        try:
+            if not os.path.isfile(path):
+                continue
+            # 只动引擎写出来的文件：隐藏的临时文件（.edit-xxx.concat-video.mp4）和成片（edit-xxx.mp4）。
+            # 别的文件不知道是谁放的，留着
+            if not (name.startswith('.') or name.startswith('edit-')):
+                continue
+            if not name.startswith('.') and _export_is_playable(path):
+                out_dir = safe_path(DLDIR, '剪辑')
+                os.makedirs(out_dir, exist_ok=True)
+                # 文件名用成片写完的时刻：用户在素材库里按日期找得到它
+                stamp = time.strftime('%Y%m%d-%H%M%S', time.localtime(os.path.getmtime(path)))
+                final = safe_path(out_dir, '%s-%s.mp4' % (_export_prefix(''), stamp))
+                twin = _library_twin(path, out_dir)
+                if twin:
+                    os.remove(path)                           # 素材库里已经有同一部（逐字节相同）：这份重复的清掉
+                    duplicates += 1
+                    addlog('之前没搬进「剪辑」的成片素材库里已经有了（' + os.path.basename(twin) + '，内容相同），没有重复放')
+                    continue
+                # 素材库里没有同一部（同名但内容不同的，是上次搬到一半被停掉留下的坏文件）——放好的进去
+                _deliver_finished(path, final)
+                delivered += 1
+                addlog('上次导出完成但没搬进「剪辑」的成片已补上：' + os.path.basename(final))
+                continue
+            os.remove(path)
+            removed += 1
+        except OSError as e:
+            log.warning('exports recover %s: %s' % (name, str(e)[:80]))
+    if removed:
+        addlog('已清理上次没导完的半截文件 %d 个' % removed)
+    if delivered:
+        # 已经打开着的页面靠这个数字发现素材库变了，重新扫一遍
+        with lk:
+            ST['lib_rev'] += 1
+
+
+def _render_part_names():
+    """素材库的成片文件夹里有没有上次渲染到一半留下的临时文件（*.luna.part）。"""
+    found = []
+    for folder in ('剪辑', '自动剪辑', '拼接'):
+        try:
+            d = safe_path(DLDIR, folder)
+            found.extend(os.path.join(d, n) for n in os.listdir(d) if n.endswith(RENDER_PART))
+        except OSError:
+            continue
+    return found
+
+
+def _render_parts_cleanup(paths):
+    """清掉素材库成片文件夹里上次渲染到一半留下的临时文件（*.luna.part）。
+
+    只清传进来的这份清单（启动时列好的），不现列：收尾线程可能要跑十几秒（补搬一个 2GB 的成片），期间用户
+    也许已经发起了新的渲染——那时新出现的临时文件是正在写的，删了会让这次渲染白做。"""
+    n = 0
+    for path in paths:
+        try:
+            os.remove(path)
+            n += 1
+        except OSError:
+            pass
+    if n:
+        addlog('已清理上次没渲染完的成片临时文件 %d 个' % n)
+
+
+def _startup_tidy(names, parts):
+    """启动后的收尾（后台线程）：先收尾上次没走完的导出，再清掉素材库里渲染到一半的临时文件。"""
+    if not privacy_accepted():
+        return
+    try:
+        _exports_recover(names)
+    except Exception as e:
+        log.warning('exports recover: ' + str(e)[:80])
+    _render_parts_cleanup(parts)
+
+
+def _exports_init():
+    """启动时看一眼有没有上次剩下的东西：exports/ 里的导出残留、素材库里的渲染临时文件。有就在后台收尾
+    （搬一个 2GB 的成片要十几秒，不能卡住启动）。两份清单都在开始对外服务之前列：这时的文件不可能是本次运行产生的。"""
+    d = os.path.join(EDITOR_ROOT, 'exports')
+    try:
+        os.makedirs(d, exist_ok=True)
+        names = os.listdir(d)
+    except OSError:
+        names = []
+    parts = _render_part_names() if privacy_accepted() else []
+    if names or parts:
+        threading.Thread(target=_startup_tidy, args=(names, parts), daemon=True).start()
+
+
+_exports_init()
+
+
+def _preview_mem_limit():
+    """预览引擎的内存上限：启动它那一刻「还可用」的内存的 35%，600MB～1.5GB。
+
+    按可用内存而不是总量算：NAS 上别的服务把内存吃光、系统已经在用交换分区的时候，
+    再放任预览引擎涨到 2GB 只会大家一起卡。取值时机放在预览引擎刚启动时（上一个已经释放）。"""
+    try:
+        with open('/proc/meminfo') as f:
+            info = dict((ln.split(':', 1)[0], int(ln.split()[1])) for ln in f if ':' in ln)
+        avail = int(info.get('MemAvailable') or info.get('MemTotal') or 0) * 1024
+    except (OSError, ValueError, IndexError):
+        return 2 << 30
+    if not avail:
+        return 2 << 30
+    return max(600 << 20, min(int(avail * 0.35), 1536 << 20))
+
+
+def _engine_rss(pid):
+    try:
+        with open('/proc/%d/status' % pid) as f:
+            for line in f:
+                if line.startswith('VmRSS:'):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return 0
+
+
+# 用原片渲染时引擎每帧都会涨内存，而上限要到下一次请求前才检查——一帧之内涨多少管不住
+# （NAS 上实测一帧最多涨七八百 MB）。所以留出一帧的余量：超过上限的 55% 就重开；
+# 走原片时另加一道，连续渲染这么多帧也重开
+PREVIEW_RSS_FRACTION = 0.55
+PREVIEW_ORIGINAL_RENDERS = 5
+
+
+def _preview_engine():
+    """预览专用引擎进程。渲染原片（代理还没好的那段时间）会把内存越吃越大：
+    内存涨到上限的余量线、或连续渲染若干帧原片，就重开。"""
+    eng = PREVIEW['engine']
+    if eng is not None:
+        fed_up = PREVIEW.get('originals') and PREVIEW.get('renders', 0) >= PREVIEW_ORIGINAL_RENDERS
+        limit = PREVIEW.get('mem_limit') or _preview_mem_limit()
+        if eng.alive() and not fed_up and _engine_rss(eng.p.pid) < limit * PREVIEW_RSS_FRACTION:
+            return eng
+        try:
+            eng.close()
+        except Exception:
+            pass
+        PREVIEW.update({'engine': None, 'loaded': False, 'rev': -2, 'gen': -1})
+    b = _concat_engine_binary()
+    if not b:
+        raise RuntimeError('concat_engine_missing')
+    # 优先级排在编辑引擎（0）和代理转码（10）之后：解码原片时它会把 CPU 吃满，不降的话
+    # 编辑命令会被拖慢、代理也转得慢。高清帧慢一点有低清垫图顶着，这两件事没有替代
+    eng = ConcatEngine(b, EDITOR_ROOT + ':' + DLDIR, nice=12,
+                       stderr_path=os.path.join(EDITOR_ROOT, 'engine-preview.log'))
+    PREVIEW['engine'] = eng
+    PREVIEW['mem_limit'] = _preview_mem_limit()
+    PREVIEW['renders'] = 0
+    return eng
+
+
+def _preview_sync(eng, proj, rev):
+    """让预览工程跟上编辑工程：编辑过、或代理生成情况变了，就重新镜像一份并让预览引擎
+    重开它（对已打开的工程再发 open 不会重新读盘，实测必须先 close）。"""
+    with PROXY['lk']:
+        gen = PROXY['gen']
+    if PREVIEW['loaded'] and PREVIEW['rev'] == rev and PREVIEW['gen'] == gen and PREVIEW['project'] == proj:
+        return
+    with EDIT_SESSION['lock']:
+        try:
+            with open(os.path.join(proj, 'concat.json'), encoding='utf-8') as f:
+                doc = json.load(f)
+        except (OSError, ValueError):
+            raise RuntimeError('project_read_failed')
+    originals = False
+    for m in doc.get('media') or []:
+        if m.get('kind') != 'video':
+            continue
+        proxy = _proxy_usable(m.get('path') or '')
+        if proxy:
+            m['path'] = proxy
+        elif _proxy_needed(m):
+            originals = True          # 还有没转好代理的 4K 素材：这一帧可能要走原片
+    os.makedirs(PREVIEW_PROJECT, exist_ok=True)
+    tmp = os.path.join(PREVIEW_PROJECT, 'concat.json.tmp')
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(doc, f, ensure_ascii=False)
+    os.replace(tmp, os.path.join(PREVIEW_PROJECT, 'concat.json'))
+    if PREVIEW['loaded']:
+        try:
+            eng.tool('project_close', {'path': PREVIEW_PROJECT, 'save': False}, 60)
+        except RuntimeError:
+            pass
+    eng.tool('project_open', {'path': PREVIEW_PROJECT}, 120)
+    PREVIEW.update({'rev': rev, 'gen': gen, 'project': proj, 'loaded': True, 'originals': originals})
+
 
 @app.route('/api/editor/preview')
 def api_editor_preview():
     t = max(0.0, float(request.args.get('time', 0) or 0))
-    with EDIT_SESSION['lock']:
-        if EDIT_SESSION['engine'] is None:
-            abort(404)
-        eng, proj = _edit_engine()
-        out = os.path.join(STATE_DIR, 'editor', 'preview.png')
-        eng.tool('preview_frame', {'path': proj, 'time': t, 'width': 1280, 'output': out}, 120)
-        if not os.path.isfile(out):
-            abort(404)
-        jpg = os.path.join(STATE_DIR, 'editor', 'preview.jpg')
-        try:
-            from PIL import Image
-            with Image.open(out) as im:
-                im.convert('RGB').save(jpg, 'JPEG', quality=85)
-            resp = send_file(jpg, mimetype='image/jpeg', max_age=0)
-        except Exception:
-            resp = send_file(out, mimetype='image/png', max_age=0)
-        resp.headers['Cache-Control'] = 'no-store'
-        return resp
-
-EXTASK = {'running': False, 'phase': '', 'pct': 0, 'error': '', 'output': '', 'engine_error': ''}
-extask_lk = threading.Lock()
-
-def _export_worker(eng, proj, args, out):
-    # 引擎导出线程：export_start -> export_status 轮询真实进度 -> 落盘剪辑/
+    with PREVIEW_GEN['lk']:
+        PREVIEW_GEN['n'] += 1
+        mine = PREVIEW_GEN['n']
+    out = os.path.join(EDITOR_ROOT, 'preview.png')
     try:
-        with extask_lk:
-            EXTASK.update({'running': True, 'phase': '渲染中', 'pct': 0, 'error': '', 'output': ''})
-        r = eng.tool('export_start', args, 60)
-        job = (r['json'] or {}).get('job')
-        if not job:
-            raise RuntimeError((r['text'] or 'export_failed')[:160])
-        st = {}
-        for _ in range(480):
-            st = eng.tool('export_status', {'job': job}, 60)['json'] or {}
-            frac = st.get('fraction') or 0
-            with extask_lk:
-                EXTASK['pct'] = int(min(99, float(frac) * 100))
-            if st.get('state') in ('done', 'failed', 'cancelled'):
-                break
-            time.sleep(1)
-        if st.get('state') != 'done':
-            raise RuntimeError('export_' + str(st.get('state')))
-        out_dir = safe_path(DLDIR, '剪辑')
-        os.makedirs(out_dir, exist_ok=True)
-        final = safe_path(out_dir, '剪辑-%s.mp4' % time.strftime('%Y%m%d-%H%M%S'))
-        shutil.move(out, final)
-        addlog('剪辑工作台导出：' + os.path.basename(final))
-        with extask_lk:
-            EXTASK.update({'running': False, 'phase': 'done', 'pct': 100,
-                           'output': '剪辑/' + os.path.basename(final)})
-    except Exception as e:
-        log.warning('editor export: ' + str(e)[:160])
-        with extask_lk:
-            EXTASK.update({'running': False, 'phase': 'error', 'error': str(e)[:200]})
+        with PREVIEW['lock']:
+            with PREVIEW_GEN['lk']:
+                stale = PREVIEW_GEN['n'] != mine
+            if stale:
+                # 排在后面的时候又来了更新的预览请求：这一帧没人要了，直接让位
+                return '', 204
+            with EDIT_SESSION['lock']:
+                if EDIT_SESSION['engine'] is None:
+                    abort(404)
+                proj, rev = EDIT_SESSION['project'], EDIT_SESSION['rev']
+            eng = _preview_engine()
+            _preview_sync(eng, proj, rev)
+            args = {'path': PREVIEW_PROJECT, 'time': t, 'width': 1280, 'output': out}
+            r = eng.tool('preview_frame', args, 120)
+            if not r.get('isError'):
+                PREVIEW['renders'] = PREVIEW.get('renders', 0) + 1
+            if r.get('isError'):
+                # 预览工程引用的文件可能已经不在了（比如刚清掉代理）：重新镜像一次再试。
+                # 引擎报错时不会写新图，不处理的话接口会拿上一帧的旧图冒充成功。
+                PREVIEW['rev'] = -2
+                _preview_sync(eng, proj, rev)
+                r = eng.tool('preview_frame', args, 120)
+                if r.get('isError'):
+                    # 还是不行：这个预览进程状态已经不对了，重开一个，下一帧从头来
+                    try:
+                        eng.close()
+                    except Exception:
+                        pass
+                    PREVIEW.update({'engine': None, 'loaded': False, 'rev': -2})
+                    raise RuntimeError((r.get('text') or 'preview_failed')[:120])
+            if not os.path.isfile(out):
+                abort(404)
+            jpg = os.path.join(EDITOR_ROOT, 'preview.jpg')
+            try:
+                from PIL import Image
+                with Image.open(out) as im:
+                    im.convert('RGB').save(jpg, 'JPEG', quality=85)
+                resp = send_file(jpg, mimetype='image/jpeg', max_age=0)
+            except Exception:
+                resp = send_file(out, mimetype='image/png', max_age=0)
+    except RuntimeError as e:
+        return jsonify({'ok': False, 'error': str(e)[:120]}), 503
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
-@app.route('/api/editor/export', methods=['POST'])
-def api_editor_export():
+
+@app.route('/api/editor/proxy/status')
+def api_editor_proxy_status():
+    return jsonify(dict(_proxy_status(), ok=True))
+
+
+def _editor_reset():
+    """关掉剪辑相关的引擎进程、清掉剪辑工作台的全部数据（工程、代理、预览工程、临时文件）。"""
+    for session in (EDIT_SESSION, PREVIEW):
+        with session['lock']:
+            try:
+                if session['engine'] is not None:
+                    session['engine'].close()
+            except Exception:
+                pass
+            session['engine'] = None
+    EDIT_SESSION['project'] = ''
+    PREVIEW.update({'rev': -2, 'gen': -1, 'project': '', 'loaded': False})
+    # 后台的代理转码：排队的不做了，正在转的那个杀掉。不处理的话，清完之后它还会把
+    # 剩下的素材接着转成低分辨率副本写回来
+    with PROXY['lk']:
+        PROXY['queue'] = []
+        PROXY['active'] = None
+        PROXY['gen'] += 1
+    _PROXY_VALID.clear()
+    _PROXY_FAILED.clear()
+    try:
+        subprocess.run(['pkill', '-f', PROXY_MARK[:9] + '[c]' + PROXY_MARK[10:]],
+                       capture_output=True, timeout=10)
+    except Exception:
+        pass
+    shutil.rmtree(EDITOR_ROOT, ignore_errors=True)
+
+
+# ---- 抠像模型 ----
+# 人像抠像靠 RobustVideoMatting 的 rvm-mobilenetv3（GPL-3.0）。应用镜像里预置了一份
+# （/opt/cutout-models/），第一次用到时拷进状态目录（升级容器不丢），再把引擎的数据
+# 目录指过去；镜像里没有时才让 NAS 自己从上游 Release 下载（校验 sha256）。
+# 模型不在位时引擎照样把导出跑完，但成片是全黑的——所以导出前必须校验。
+CUTOUT_MODEL = {'file': 'rvm-mobilenetv3.onnx',
+                'url': 'https://github.com/PeterL1n/RobustVideoMatting/releases/download/'
+                       'v1.0.0/rvm_mobilenetv3_fp32.onnx',
+                'sha256': '88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828',
+                'size': 14975696, 'license': 'GPL-3.0',
+                'home': 'https://github.com/PeterL1n/RobustVideoMatting'}
+CUTOUT_BUNDLED = '/opt/cutout-models/rvm-mobilenetv3.onnx'     # 商店镜像预置；自部署镜像没有
+CUTOUT_TASK = {'state': 'idle', 'received': 0, 'total': 0, 'error': ''}
+cutout_lk = threading.Lock()
+_CUTOUT_VERIFIED = {'key': None}
+
+
+def _cutout_model_file():
+    return os.path.join(STATE_DIR, 'cutout-models', CUTOUT_MODEL['file'])
+
+
+def _sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _cutout_model_ready():
+    """状态目录里的模型在不在、对不对（sha256 只在文件变化后算一次）。"""
+    p = _cutout_model_file()
+    try:
+        if not os.path.isfile(p) or os.path.getsize(p) != CUTOUT_MODEL['size']:
+            return False
+        key = (p, os.path.getmtime(p))
+    except OSError:
+        return False
+    if _CUTOUT_VERIFIED['key'] == key:
+        return True
+    if _sha256_file(p) != CUTOUT_MODEL['sha256']:
+        log.warning('cutout model checksum mismatch, discarding')
+        _proxy_drop(p)
+        return False
+    _CUTOUT_VERIFIED['key'] = key
+    return True
+
+
+def _cutout_seed():
+    """镜像里预置了模型就直接放进状态目录。国内 NAS 直连 GitHub 多半拉不动（实测下到
+    62% 就卡死），只靠首次使用时下载，这个功能对大多数用户等于没有。"""
+    dst = _cutout_model_file()
+    if os.path.isfile(dst) or not os.path.isfile(CUTOUT_BUNDLED):
+        return
+    try:
+        if os.path.getsize(CUTOUT_BUNDLED) != CUTOUT_MODEL['size'] or \
+                _sha256_file(CUTOUT_BUNDLED) != CUTOUT_MODEL['sha256']:
+            return
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(CUTOUT_BUNDLED, dst + '.part')
+        os.replace(dst + '.part', dst)
+        log.info('cutout model seeded from image')
+    except Exception as e:
+        log.warning('cutout seed: ' + str(e)[:100])
+
+
+def _cutout_link(eng):
+    """让引擎能找到模型：引擎在 <数据目录>/cutout-models/ 下找，而数据目录在容器
+    可写层里（应用升级即丢），所以模型本体放状态目录，这里把引擎那一侧接过去。"""
+    ready = _cutout_model_ready()
+    try:
+        data_dir = ((_eng(eng, 'concat_version', {}, 30).get('json') or {}).get('dirs') or {}).get('data') or ''
+        if not data_dir:
+            return ready
+        eng_dir = os.path.join(data_dir, 'cutout-models')
+        mine = os.path.join(STATE_DIR, 'cutout-models')
+        if os.path.isfile(os.path.join(eng_dir, CUTOUT_MODEL['file'])):
+            return True
+        if not ready:
+            return False
+        if os.path.islink(eng_dir):
+            if os.path.realpath(eng_dir) == os.path.realpath(mine):
+                return True
+            os.unlink(eng_dir)
+        elif os.path.isdir(eng_dir):
+            if os.listdir(eng_dir):
+                # 那边已经有别的模型（比如 Concat 图形版下载过）：不动它，拷一份过去
+                shutil.copy2(_cutout_model_file(), os.path.join(eng_dir, CUTOUT_MODEL['file']))
+                return True
+            os.rmdir(eng_dir)
+        os.symlink(mine, eng_dir)
+        return True
+    except Exception as e:
+        log.warning('cutout link: ' + str(e)[:120])
+        return False
+
+
+def _cutout_download_worker():
+    try:
+        size = CUTOUT_MODEL['size']
+        with cutout_lk:
+            CUTOUT_TASK.update({'state': 'downloading', 'received': 0, 'total': size, 'error': ''})
+        os.makedirs(os.path.join(STATE_DIR, 'cutout-models'), exist_ok=True)
+        dst = _cutout_model_file()
+        tmp = dst + '.part'
+        attempts = 0
+        while True:
+            have = os.path.getsize(tmp) if os.path.isfile(tmp) else 0
+            if have >= size:
+                break
+            attempts += 1
+            if attempts > 12:
+                raise RuntimeError('download_incomplete')
+            headers = {'User-Agent': 'luna-sync/1.2'}
+            if have:
+                headers['Range'] = 'bytes=%d-' % have      # 上次断在哪，就从哪接着来
+            req = urllib.request.Request(CUTOUT_MODEL['url'], headers=headers)
+            try:
+                # 每次请求都从零打开文件句柄时才用 'wb'；续传时追加
+                with urllib.request.urlopen(req, timeout=30) as resp, \
+                        open(tmp, 'ab' if have and resp.status == 206 else 'wb') as f:
+                    if have and resp.status != 206:
+                        have = 0                          # 服务器不认续传：从头来
+                    with cutout_lk:
+                        CUTOUT_TASK['received'] = have
+                    last = time.time()
+                    while True:
+                        chunk = resp.read(1 << 16)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        have += len(chunk)
+                        if time.time() - last > 0.25:
+                            last = time.time()
+                            with cutout_lk:
+                                CUTOUT_TASK['received'] = have
+            except Exception as e:
+                if os.path.isfile(tmp) and os.path.getsize(tmp) >= size:
+                    break
+                log.warning('cutout model download (attempt %d): %s' % (attempts, str(e)[:100]))
+                time.sleep(min(2 * attempts, 10))
+        os.replace(tmp, dst)
+        if not _cutout_model_ready():
+            raise RuntimeError('checksum_mismatch')
+        with cutout_lk:
+            CUTOUT_TASK.update({'state': 'ready', 'received': size})
+        addlog('AI 抠像模型已就绪（rvm-mobilenetv3，RobustVideoMatting / GPL-3.0）')
+    except Exception as e:
+        _proxy_drop(_cutout_model_file() + '.part')
+        log.warning('cutout model download: ' + str(e)[:160])
+        with cutout_lk:
+            CUTOUT_TASK.update({'state': 'error', 'error': str(e)[:200]})
+
+
+def _cutout_state():
+    _cutout_seed()
+    with cutout_lk:
+        task = dict(CUTOUT_TASK)
+    if _cutout_model_ready():
+        task['state'] = 'ready'
+    elif task['state'] == 'ready':
+        task['state'] = 'idle'
+    task['license'] = CUTOUT_MODEL['license']
+    task['home'] = CUTOUT_MODEL['home']
+    task['size'] = CUTOUT_MODEL['size']
+    return task
+
+
+def _whisper_models():
+    """本地已就绪的语音模型规格：预置的 base 一定在，其余要用过一次才有。"""
+    root = os.path.join(STATE_DIR, 'whisper-models')
+    return [{'size': s, 'ready': os.path.isfile(os.path.join(root, 'faster-whisper-' + s, 'model.bin'))}
+            for s in ('base', 'tiny', 'small')]
+
+
+@app.route('/api/editor/models')
+def api_editor_models():
+    return jsonify({'ok': True, 'whisper': _whisper_models(), 'cutout': _cutout_state()})
+
+
+@app.route('/api/editor/cutout/status')
+def api_editor_cutout_status():
+    return jsonify(_cutout_state())
+
+
+@app.route('/api/editor/cutout/prepare', methods=['POST'])
+def api_editor_cutout_prepare():
+    if not _cutout_model_ready():
+        with cutout_lk:
+            busy = CUTOUT_TASK['state'] == 'downloading'
+            if not busy:
+                CUTOUT_TASK.update({'state': 'downloading', 'received': 0,
+                                    'total': CUTOUT_MODEL['size'], 'error': ''})
+        if not busy:
+            threading.Thread(target=_cutout_download_worker, daemon=True).start()
+    return jsonify(_cutout_state())
+
+
+# 边缘羽化，按画面宽度的比例（引擎默认 0.01：4K 素材就是 38px，导出 1080p 时轮廓外一圈近 20px 的光晕）。
+# 实测 0.002 光晕基本消失，发丝边缘仍然柔和
+CUTOUT_FEATHER = 0.002
+
+
+@app.route('/api/editor/cutout', methods=['POST'])
+def api_editor_cutout():
+    """给选中片段开/关人像抠像。模型不在位时拒绝——否则导出会是黑片。"""
+    data = request.json or {}
+    clip_id = str(data.get('clipId') or '')
+    turn_on = bool(data.get('on'))
     with EDIT_SESSION['lock']:
         if EDIT_SESSION['engine'] is None:
             return jsonify({'ok': False, 'error': 'no_session'}), 400
-    with extask_lk:
-        if EXTASK['running']:
-            return jsonify({'ok': False, 'error': 'already_running'}), 409
-        EXTASK.update({'running': True, 'phase': 'queued', 'pct': 0, 'error': '', 'output': ''})
-    eng, proj = _edit_engine()
+        try:
+            eng, proj = _edit_engine()
+            doc = _edit_doc(eng, proj)
+            clip = _edit_clip(doc, clip_id)
+            if not clip or clip.get('kind') != 'video':
+                return jsonify({'ok': False, 'error': '请先选中一个视频片段'}), 400
+            if turn_on and not _cutout_link(eng):
+                return jsonify({'ok': False, 'error': 'cutout_model_missing'}), 409
+            _eng(eng, 'edit_apply', {'path': proj, 'command': {
+                'op': 'setClipCutout', 'clipId': clip_id,
+                'cutout': {'mode': 'auto', 'subject': 'person', 'feather': CUTOUT_FEATHER} if turn_on else None}}, 120)
+            _edit_save(eng, proj)
+        except (EngineRefused, RuntimeError) as e:
+            return jsonify({'ok': False, 'error': str(e)[:200]}), 400
+        return jsonify(_edit_view(eng, proj))
+
+
+# ---- 导出 ----
+EXTASK = {'running': False, 'phase': '', 'stage': '', 'pct': 0, 'error': '', 'output': '',
+          'engine_error': '', 'job': ''}
+extask_lk = threading.Lock()
+EXPORT_STALL_SEC = 1800
+
+
+def _engine_error_tail():
+    """导出失败时把引擎 stderr 的末尾带出来（Vulkan/编码器报错只写在那里）。"""
+    try:
+        with open(os.path.join(EDITOR_ROOT, 'engine.log'), 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4000))
+            lines = f.read().decode('utf-8', 'replace').strip().splitlines()
+        return '\n'.join(lines[-4:])[:600]
+    except Exception:
+        return ''
+
+
+def _export_worker(eng, proj, args, out, lang=''):
+    # export_start → 轮询真实进度 → 成片落到 剪辑/。不设固定轮数上限：慢机器上
+    # 长片动辄几十分钟，按进度停滞半小时才判卡死。
+    finished = False
+    try:
+        with extask_lk:
+            EXTASK.update({'running': True, 'phase': '渲染中', 'stage': 'starting', 'pct': 0,
+                           'error': '', 'output': '', 'engine_error': '', 'job': ''})
+        r = _eng(eng, 'export_start', args, 60)
+        job = (r.get('json') or {}).get('job')
+        if not job:
+            raise RuntimeError((r.get('text') or 'export_failed')[:160])
+        with extask_lk:
+            EXTASK['job'] = job
+        last_frac, last_move, st = -1.0, time.time(), {}
+        while True:
+            st = eng.tool('export_status', {'job': job}, 60).get('json') or {}
+            frac = float(st.get('fraction') or 0)
+            if frac < last_frac - 0.05:
+                # 渲染完之后的收尾阶段，引擎的 fraction 会从 0 重新计：这是换了阶段，不是卡死
+                last_frac, last_move = frac, time.time()
+            with extask_lk:
+                # 进度只增不减：收尾阶段 fraction 归 0，界面不能从 98% 掉回 0%
+                EXTASK['pct'] = max(EXTASK['pct'], int(min(99, frac * 100)))
+                if st.get('stage'):
+                    EXTASK['stage'] = str(st['stage'])[:24]
+            if st.get('state') in ('done', 'failed', 'cancelled'):
+                break
+            if frac > last_frac + 1e-9:
+                last_frac, last_move = frac, time.time()
+            elif time.time() - last_move > EXPORT_STALL_SEC:
+                try:
+                    eng.tool('export_cancel', {'job': job}, 30)
+                except Exception:
+                    pass
+                raise RuntimeError('export_stalled')
+            time.sleep(1)
+        state = str(st.get('state') or '')
+        if state != 'done':
+            raise RuntimeError('export_' + (state or 'failed'))
+        if not os.path.isfile(out) or os.path.getsize(out) == 0:
+            raise RuntimeError('export_empty')
+        finished = True
+        out_dir = safe_path(DLDIR, '剪辑')
+        os.makedirs(out_dir, exist_ok=True)
+        final = safe_path(out_dir, '%s-%s.mp4' % (_export_prefix(lang), time.strftime('%Y%m%d-%H%M%S')))
+        _deliver_finished(out, final)
+        addlog('剪辑工作台导出：' + os.path.basename(final))
+        with extask_lk:
+            EXTASK.update({'running': False, 'phase': 'done', 'stage': 'done', 'pct': 100,
+                           'output': '剪辑/' + os.path.basename(final)})
+    except Exception as e:
+        log.warning('editor export: ' + str(e)[:160])
+        try:
+            # 没写完的（或者根本没开始）删掉。成片已经写完、只是没放进素材库（比如空间不够）的留着：
+            # 以前是连它一起删掉，几十分钟的渲染白费；现在下次启动会自动补放进「剪辑」
+            if os.path.isfile(out) and not finished:
+                os.remove(out)
+        except OSError:
+            pass
+        with extask_lk:
+            EXTASK.update({'running': False, 'phase': 'error',
+                           # 成片已经渲染完、只是没放进素材库（多半是空间不够）：这是个单独的错误码，界面要告诉用户
+                           # 成片还在、重启后会自动补放。别的错误照旧把原因给出来
+                           'error': 'export_deliver_failed' if finished else str(e)[:200],
+                           'engine_error': (str(e)[:200] + ' | ' + _engine_error_tail())[-400:] if finished else _engine_error_tail()})
+
+
+@app.route('/api/editor/export', methods=['POST'])
+def api_editor_export():
     opts = request.json or {}
     codec = str(opts.get('codec') or 'h264').lower()
     if codec not in ('h264', 'hevc', 'av1'):
-        with extask_lk:
-            EXTASK.update({'running': False, 'phase': 'error', 'error': 'invalid_codec'})
         return jsonify({'ok': False, 'error': 'invalid_codec'}), 400
-    root = os.path.join(STATE_DIR, 'editor')
-    out = os.path.join(root, 'exports', 'edit-%s.mp4' % time.strftime('%Y%m%d-%H%M%S'))
-    args = {'path': proj, 'output': out, 'codec': codec}
-    if opts.get('height'):
-        args['height'] = max(360, min(2160, int(opts['height'])))
-    threading.Thread(target=_export_worker, args=(eng, proj, args, out), daemon=True).start()
+    lang = str(opts.get('lang') or '')[:8]        # 成片文件名的前缀跟界面语言走
+
+    def fail(err, status=400):
+        with extask_lk:
+            EXTASK.update({'running': False, 'phase': 'error', 'stage': '',
+                           'error': err, 'engine_error': ''})
+        return jsonify({'ok': False, 'error': err}), status
+
+    # 先占住导出位：检查和置位必须是同一步，否则两个并发请求都能开渲染
+    with extask_lk:
+        if EXTASK['running']:
+            return jsonify({'ok': False, 'error': 'already_running'}), 409
+        EXTASK.update({'running': True, 'phase': '排队中', 'stage': 'queued', 'pct': 0,
+                       'error': '', 'output': '', 'engine_error': '', 'job': ''})
+    try:
+        with EDIT_SESSION['lock']:
+            if EDIT_SESSION['engine'] is None:
+                return fail('no_session')
+            try:
+                eng, proj = _edit_engine()
+                doc = _edit_doc(eng, proj)
+            except (EngineRefused, RuntimeError) as e:
+                return fail(str(e)[:200], 500)
+            clips = _edit_clips(doc)
+            if not clips:
+                return fail('时间轴是空的，先添加片段')
+            if any(c.get('cutout') for c in clips) and not _cutout_link(eng):
+                return fail('cutout_model_missing', 409)
+            settings = doc.get('settings') or {}
+            args = {'path': proj, 'codec': codec,
+                    'output': os.path.join(EDITOR_ROOT, 'exports', 'edit-%s.mp4'
+                                           % time.strftime('%Y%m%d-%H%M%S'))}
+            # 引擎的 width/height 是输出画幅：只给 height 会得到 1920×720 这种两侧带
+            # 黑边的帧，选 4K 更会变成 1920×2160 的竖长帧。宽度必须按时间轴比例一起给。
+            height = int(opts.get('height') or 0)
+            if height:
+                height = max(240, min(4320, height))
+                tw = float(settings.get('width') or 1920)
+                th = float(settings.get('height') or 1080)
+                args['height'] = height
+                args['width'] = max(2, int(round(height * tw / th / 2.0)) * 2)
+            if opts.get('crf') not in (None, ''):
+                args['crf'] = max(10, min(36, int(opts.get('crf'))))
+    except Exception:
+        with extask_lk:
+            EXTASK['running'] = False
+        raise
+    threading.Thread(target=_export_worker, args=(eng, proj, args, args['output'], lang), daemon=True).start()
     return jsonify({'ok': True, 'started': True})
+
 
 @app.route('/api/editor/export/status')
 def api_editor_export_status():
     with extask_lk:
         return jsonify(dict(EXTASK))
 
+
+@app.route('/api/editor/export/cancel', methods=['POST'])
+def api_editor_export_cancel():
+    with extask_lk:
+        job, running = EXTASK['job'], EXTASK['running']
+    if not running:
+        return jsonify({'ok': True})
+    if job:
+        with EDIT_SESSION['lock']:
+            try:
+                EDIT_SESSION['engine'].tool('export_cancel', {'job': job}, 30)
+            except Exception:
+                pass
+    return jsonify({'ok': True})
+
+
 @app.route('/api/editor/effects')
 def api_editor_effects():
-    """Concat 特效目录（127 项：filter/effect/transition/audio），本地缓存。"""
+    """Concat 特效目录（128 项：filter/effect/transition/audio），本地缓存。"""
     catalog = os.path.join(os.path.dirname(__file__), 'concat_effects_catalog.json')
     try:
         with open(catalog, encoding='utf-8') as f:
             return jsonify({'ok': True, 'effects': json.load(f)})
     except Exception:
-        eng, proj = _edit_engine()
-        r = eng.tool('effects_list', {}, 120)
-        return jsonify({'ok': True, 'effects': r['json'] or []})
+        with EDIT_SESSION['lock']:
+            eng, proj = _edit_engine()
+            return jsonify({'ok': True, 'effects': _eng(eng, 'effects_list', {}, 120).get('json') or []})
+
 
 @app.route('/api/editor/captions', methods=['POST'])
 def api_editor_captions():
-    """放一组字幕（start/end 秒 + text）。"""
+    """手工放一组字幕（时间轴上的 start/end 秒 + text）。"""
+    caps = (request.json or {}).get('captions') or []
+    clean = []
+    for c in caps[:2000]:
+        try:
+            s, e = max(0.0, float(c.get('start'))), max(0.0, float(c.get('end')))
+            text = str(c.get('text') or '').strip()
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if text and e > s:
+            clean.append({'start': round(s, 3), 'end': round(e, 3), 'text': text[:200]})
+    if not clean:
+        return jsonify({'ok': False, 'error': 'captions_required'}), 400
     with EDIT_SESSION['lock']:
         if EDIT_SESSION['engine'] is None:
             return jsonify({'ok': False, 'error': 'no_session'}), 400
-        eng, proj = _edit_engine()
-        caps = (request.json or {}).get('captions') or []
-        if not caps:
-            return jsonify({'ok': False, 'error': 'captions_required'}), 400
-        r = eng.tool('captions_add', {'path': proj, 'captions': caps}, 300)
-        return jsonify({'ok': True, 'result': (r['text'] or '')[:200]})
+        try:
+            eng, proj = _edit_engine()
+            # 空时间轴上放的字幕会占掉最底层轨道，之后再加视频会被引擎静默丢弃
+            if not any(c.get('kind') == 'video' for c in _edit_clips(_edit_doc(eng, proj))):
+                return jsonify({'ok': False, 'error': '先添加视频片段，再放字幕'}), 400
+            _eng(eng, 'captions_add', {'path': proj, 'captions': clean, 'style': CAPTION_STYLE}, 300)
+            _edit_save(eng, proj)
+        except (EngineRefused, RuntimeError) as e:
+            return jsonify({'ok': False, 'error': str(e)[:200]}), 400
+        return jsonify(_edit_view(eng, proj))
 
-TRTASK = {'running': False, 'phase': '', 'done': 0, 'total': 0, 'error': '',
-          'segments': [], 'path': ''}
+
+# ---- AI 字幕 ----
+# 字幕样式：引擎默认的 0.04 帧高在手机上看太小，中文加深色底条才够清楚
+CAPTION_STYLE = {'fontSize': 0.056, 'fontWeight': 600, 'color': '#ffffff', 'shadow': True,
+                 'background': '#000000b3', 'backgroundPaddingX': 0.012, 'backgroundPaddingY': 0.009}
+CAPTION_MAX_CHARS = 18
+CAPTION_MAX_SEC = 5.0
+TRTASK = {'running': False, 'phase': '', 'error': '', 'count': 0, 'clipId': ''}
 trtask_lk = threading.Lock()
 
-def _transcribe_worker(src_path, window_start, window_dur, model_size, language):
-    """提取片段窗口音频 → faster-whisper 转写 → 相对窗口的字幕段。"""
+
+def _caption_text(text):
+    """转写结果里的中文常带多余空格（「今天 天气 真不错」），去掉字与字之间的空白；
+    句尾的逗号句号也不带上屏。"""
+    text = re.sub(r'(?<=[\u3400-\u9fff])\s+(?=[\u3400-\u9fff])', '', str(text or '').strip())
+    text = text.rstrip('，,。；;、：: \u3000')
+    # 英文句尾的句点同样不上屏；问号感叹号要留着
+    return text[:-1].rstrip() if text.endswith('.') else text
+
+
+def _caption_chunks(start, end, text, words=None):
+    """一段转写 → 若干条字幕。有词级时间戳就按标点/长度断在词的边界上；
+    没有就按标点断句、再按字数比例摊时间。"""
+    ws = [w for w in (words or []) if getattr(w, 'word', None)]
+    if ws:
+        groups, cur = [], []
+        for w in ws:
+            cur.append(w)
+            said = _caption_text(''.join(x.word for x in cur))
+            ends_clause = w.word.rstrip()[-1:] in '，。！？；,.!?;:：、'
+            if ends_clause or len(said) >= CAPTION_MAX_CHARS or (cur[-1].end - cur[0].start) >= CAPTION_MAX_SEC:
+                groups.append(cur)
+                cur = []
+        if cur:
+            groups.append(cur)
+        # 末尾太短的半句并回上一条
+        if len(groups) > 1 and len(_caption_text(''.join(x.word for x in groups[-1]))) < 4:
+            groups[-2].extend(groups.pop())
+        out = []
+        for g in groups:
+            said = _caption_text(''.join(x.word for x in g))
+            if said:
+                out.append({'start': g[0].start, 'end': max(g[0].start + 0.2, g[-1].end), 'text': said})
+        return out
+    text = _caption_text(text)
+    if not text:
+        return []
+    parts = [q for q in (_caption_text(p) for p in re.split(r'(?<=[，。！？；,.!?;:：、])', text)) if q]
+    if not parts:
+        parts = [text]
+    merged = []
+    for p in parts:
+        if merged and len(merged[-1]) + len(p) <= 6:
+            merged[-1] += p
+        else:
+            merged.append(p)
+    # 整句没有标点的长文本按字数均分，免得一条字幕占满半屏
+    sized = []
+    for p in merged:
+        while len(p) > CAPTION_MAX_CHARS:
+            step = -(-len(p) // -(-len(p) // CAPTION_MAX_CHARS))
+            sized.append(p[:step])
+            p = p[step:]
+        sized.append(p)
+    merged = sized
+    total = sum(len(p) for p in merged) or 1
+    out, t = [], start
+    for p in merged:
+        d = (end - start) * len(p) / float(total)
+        out.append({'start': t, 'end': min(end, t + d), 'text': p})
+        t += d
+    return out
+
+
+def _transcribe_worker(src_path, window_start, window_dur, model_size, language, proj, clip):
+    """提取片段对应的源音频 → faster-whisper 转写 → 直接把字幕排到时间轴上。"""
     try:
         with trtask_lk:
-            TRTASK.update({'running': True, 'phase': 'extract', 'done': 0, 'total': 3,
-                           'error': '', 'segments': [], 'path': src_path})
-        work = os.path.join(STATE_DIR, 'editor')
+            TRTASK.update({'running': True, 'phase': 'extract', 'error': '', 'count': 0})
+        work = os.path.join(EDITOR_ROOT, 'transcribe')
         os.makedirs(work, exist_ok=True)
         wav = os.path.join(work, 'tr_%d.wav' % int(time.time() * 1000))
         cmd = ['ffmpeg', '-y', '-hide_banner', '-loglevel', 'error']
@@ -4066,71 +5891,129 @@ def _transcribe_worker(src_path, window_start, window_dur, model_size, language)
             cmd += ['-ss', '%.3f' % window_start]
         if window_dur and window_dur > 0:
             cmd += ['-t', '%.3f' % window_dur]
-        cmd += ['-i', src_path, '-vn', '-ar', '16000', '-ac', '1',
-                '-c:a', 'pcm_s16le', wav]
-        rr = run(cmd, 600)
+        cmd += ['-i', src_path, '-vn', '-ar', '16000', '-ac', '1', '-c:a', 'pcm_s16le', wav]
+        rr = run(cmd, 900)
         if rr.returncode != 0 or not os.path.isfile(wav):
-            raise RuntimeError('audio_extract_failed')
+            raise RuntimeError('片段里没有可识别的音轨')
         with trtask_lk:
             TRTASK['phase'] = 'transcribe'
-            TRTASK['done'] = 1
         from faster_whisper import WhisperModel
         model_dir = os.path.join(STATE_DIR, 'whisper-models')
         os.makedirs(model_dir, exist_ok=True)
-        # 本地目录优先（NAS 无外网场景：手动放 faster-whisper 模型文件即可）
+        # 预置的 base 是现成的目录；其余规格走 huggingface_hub（端点见文件头的 HF_ENDPOINT）
         local_model = os.path.join(model_dir, 'faster-whisper-' + model_size)
-        if os.path.isdir(local_model) and os.path.isfile(os.path.join(local_model, 'model.bin')):
+        if os.path.isfile(os.path.join(local_model, 'model.bin')):
             model = WhisperModel(local_model, device='cpu', compute_type='int8')
         else:
-            model = WhisperModel(model_size, device='cpu', compute_type='int8',
-                                 download_root=model_dir)
-        it, info = model.transcribe(wav, language=language, vad_filter=True,
-                                    vad_parameters={'min_silence_duration_ms': 500})
-        segs = []
-        for s in it:
-            if s.text and s.text.strip():
-                segs.append({'start': round(s.start, 2), 'end': round(s.end, 2),
-                             'text': s.text.strip()})
-            with trtask_lk:
-                TRTASK['done'] = min(3, 2)
-        os.remove(wav)
+            try:
+                model = WhisperModel(model_size, device='cpu', compute_type='int8',
+                                     download_root=model_dir)
+            except Exception as download_err:
+                log.warning('whisper model download: ' + str(download_err)[:200])
+                raise RuntimeError('语音模型（%s）首次使用需联网下载，下载失败：请检查 NAS 的外网访问' % model_size)
+        # transcribe 返回的是惰性生成器：遍历时才解码音频，所以 wav 要留到循环结束
+        # Whisper 对中文常吐繁体字：开头给一句简体提示，后面就跟着用简体
+        prompt = None
+        if language in (None, '', 'zh'):
+            prompt = '以下是普通话的简体中文对白。'
+        segments, _ = model.transcribe(wav, language=language, vad_filter=True,
+                                       vad_parameters={'min_silence_duration_ms': 500},
+                                       word_timestamps=True, initial_prompt=prompt)
+        speed = float(clip.get('speed') or 1) or 1.0
+        tl_start = float(clip.get('start') or 0)
+        tl_end = tl_start + float(clip.get('duration') or 0)
+        caps = []
+        try:
+            for seg in segments:
+                for c in _caption_chunks(seg.start, seg.end, seg.text, getattr(seg, 'words', None)):
+                    # 段内时间是相对音频窗口的；时间轴时长 = 源时长 ÷ 变速
+                    s = tl_start + c['start'] / speed
+                    e = tl_start + c['end'] / speed
+                    if e > tl_start + 0.05:
+                        caps.append({'start': round(max(tl_start, s), 3), 'end': round(min(tl_end, e), 3),
+                                     'text': c['text']})
+        finally:
+            try:
+                os.remove(wav)
+            except OSError:
+                pass
+        with EDIT_SESSION['lock']:
+            if EDIT_SESSION['project'] != proj or EDIT_SESSION['engine'] is None:
+                raise RuntimeError('项目已切换，字幕未写入')
+            eng, _ = _edit_engine()
+            # 转写要花时间：这期间片段可能被删掉，或被涟漪挪了位置
+            now = _edit_clip(_edit_doc(eng, proj), clip.get('id'))
+            if not now or now.get('kind') != 'video':
+                raise RuntimeError('片段已被删除，字幕未写入')
+            shift = float(now.get('start') or 0) - tl_start
+            if abs(shift) > 0.001:
+                for c in caps:
+                    c['start'], c['end'] = round(c['start'] + shift, 3), round(c['end'] + shift, 3)
+            if caps:
+                _eng(eng, 'captions_add', {'path': proj, 'captions': caps, 'style': CAPTION_STYLE}, 300)
+                _edit_save(eng, proj)
         with trtask_lk:
-            TRTASK.update({'running': False, 'phase': 'done', 'done': 3,
-                           'segments': segs})
-        addlog('自动字幕转写完成：%s，%d 段' % (os.path.basename(src_path), len(segs)))
+            TRTASK.update({'running': False, 'phase': 'done', 'count': len(caps)})
+        addlog('AI 字幕：%s，%d 条' % (os.path.basename(src_path), len(caps)))
     except Exception as e:
-        log.warning('transcribe:' + str(e)[:160])
+        log.warning('transcribe: ' + str(e)[:160])
         with trtask_lk:
             TRTASK.update({'running': False, 'error': str(e)[:200]})
+
 
 @app.route('/api/editor/transcribe/start', methods=['POST'])
 def api_editor_transcribe_start():
     data = request.json or {}
-    rel = str(data.get('path') or '')
-    p = local_path(rel)
-    if not p or not os.path.isfile(p):
-        return jsonify({'ok': False, 'error': 'path_invalid'}), 400
+    clip_id = str(data.get('clipId') or '')
     model_size = str(data.get('model') or 'base')
-    if model_size not in ('tiny', 'base', 'small', 'medium', 'large-v3'):
+    if model_size not in ('tiny', 'base', 'small'):
         model_size = 'base'
-    language = data.get('language') or None
-    start = max(0.0, float(data.get('start') or 0))
-    dur = max(0.0, float(data.get('duration') or 0))
+    language = str(data.get('language') or '').strip() or None
     with trtask_lk:
         if TRTASK['running']:
             return jsonify({'ok': False, 'error': 'already_running'}), 409
-        TRTASK.update({'running': True, 'phase': 'queued'})
+    with EDIT_SESSION['lock']:
+        if EDIT_SESSION['engine'] is None:
+            return jsonify({'ok': False, 'error': 'no_session'}), 400
+        try:
+            eng, proj = _edit_engine()
+            doc = _edit_doc(eng, proj)
+            clip = _edit_clip(doc, clip_id)
+        except (EngineRefused, RuntimeError) as e:
+            return jsonify({'ok': False, 'error': str(e)[:200]}), 500
+        if not clip:
+            return jsonify({'ok': False, 'error': '片段已不存在，请刷新'}), 404
+        media = _edit_media(doc, clip.get('mediaId')) or {}
+        src = media.get('path')
+        if not src or not os.path.isfile(src):
+            return jsonify({'ok': False, 'error': '素材文件不存在'}), 404
+        if not media.get('hasAudio'):
+            return jsonify({'ok': False, 'error': '这个片段没有声音'}), 400
+        speed = float(clip.get('speed') or 1) or 1.0
+        # -ss/-t 作用在源片时间上：时间轴时长 × 变速 才是源片里对应的长度
+        window_start = max(0.0, float(clip.get('sourceStart') or 0))
+        window_dur = float(clip.get('duration') or 0) * speed
+        if window_dur < 0.3:
+            return jsonify({'ok': False, 'error': '片段太短'}), 400
+        proj0, clip0 = proj, dict(clip)
+    with trtask_lk:
+        if TRTASK['running']:
+            return jsonify({'ok': False, 'error': 'already_running'}), 409
+        TRTASK.update({'running': True, 'phase': 'queued', 'error': '', 'count': 0, 'clipId': clip_id})
     threading.Thread(target=_transcribe_worker,
-                     args=(p, start, dur, model_size, language), daemon=True).start()
+                     args=(src, window_start, window_dur, model_size, language, proj0, clip0),
+                     daemon=True).start()
     return jsonify({'ok': True})
+
 
 @app.route('/api/editor/transcribe/status')
 def api_editor_transcribe_status():
     with trtask_lk:
-        return jsonify(TRTASK)
+        return jsonify(dict(TRTASK))
+
 
 def _edit_projects_list():
-    root = os.path.join(STATE_DIR, 'editor', 'projects')
+    root = os.path.join(EDITOR_ROOT, 'projects')
     items = []
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
@@ -4140,9 +6023,11 @@ def _edit_projects_list():
     items.sort(key=lambda x: -x['mtime'])
     return items
 
+
 def _edit_proj_name(raw):
     name = re.sub(r'[^\w\-\u4e00-\u9fa5]', '', str(raw or ''))[:60]
     return name or ''
+
 
 def _edit_switch(eng, action, name):
     """关当前项目（保存）→ new 创建 / open 打开目标项目。"""
@@ -4151,18 +6036,20 @@ def _edit_switch(eng, action, name):
             eng.tool('project_close', {'path': EDIT_SESSION['project'], 'save': True}, 120)
         except Exception:
             pass
-    proj = os.path.join(STATE_DIR, 'editor', 'projects', name)
+    proj = os.path.join(EDITOR_ROOT, 'projects', name)
     if action == 'new':
         if os.path.isfile(os.path.join(proj, 'concat.json')):
-            eng.tool('project_open', {'path': proj}, 120)
+            _eng(eng, 'project_open', {'path': proj}, 120)
         else:
-            eng.tool('project_create', {'location': os.path.join(STATE_DIR, 'editor', 'projects'),
-                                        'name': name}, 120)
+            _eng(eng, 'project_create', {'location': os.path.join(EDITOR_ROOT, 'projects'),
+                                         'name': name}, 120)
     else:
-        eng.tool('project_open', {'path': proj}, 120)
+        _eng(eng, 'project_open', {'path': proj}, 120)
     EDIT_SESSION['project'] = proj
+    EDIT_SESSION['rev'] += 1
     _edit_last_set(proj)
     return proj
+
 
 @app.route('/api/editor/session', methods=['GET', 'POST'])
 def api_editor_session():
@@ -4172,57 +6059,79 @@ def api_editor_session():
             out = {'ok': True, 'has_session': bool(has),
                    'projects': _edit_projects_list(),
                    'project': EDIT_SESSION['project']}
-            if has:
-                try:
+            try:
+                if has:
                     eng, proj = _edit_engine()
-                    st = _edit_state(eng, proj)
-                    out.update(_edit_serialize(st))
-                    out['project'] = proj
-                except Exception as e:
-                    out['state_error'] = str(e)[:120]
-            elif _edit_last_get() and os.path.isfile(
-                    os.path.join(STATE_DIR, 'editor', 'projects', _edit_last_get(), 'concat.json')):
-                # 服务器重启后自动恢复上次编辑的项目（项目已实时保存磁盘）
-                try:
+                    out.update(_edit_view(eng, proj, scan=True))
+                elif _edit_last_get() and os.path.isfile(os.path.join(
+                        _edit_last_get(), 'concat.json')):
+                    # 服务重启后自动恢复上次编辑的项目（每条命令后都已落盘）
                     b = _concat_engine_binary()
                     if b:
-                        roots = os.path.join(STATE_DIR, 'editor') + ':' + DLDIR
-                        eng = ConcatEngine(b, roots)
-                        eng.tool('project_open', {'path': _edit_last_get()}, 120)
+                        eng = _edit_spawn()
+                        try:
+                            eng.tool('project_open', {'path': _edit_last_get()}, 120)
+                        except Exception:
+                            eng.close()
+                            raise
                         EDIT_SESSION['engine'] = eng
                         EDIT_SESSION['project'] = _edit_last_get()
-                        st = _edit_state(eng, EDIT_SESSION['project'])
-                        out.update(_edit_serialize(st))
-                        out['project'] = EDIT_SESSION['project']
+                        out.update(_edit_view(eng, EDIT_SESSION['project'], scan=True))
+                        # 恢复出来的也是有效会话：前端靠 has_session 决定是接着用还是新建项目
+                        out['has_session'] = True
                         out['recovered'] = True
-                except Exception as e:
-                    out['recover_error'] = str(e)[:120]
+            except Exception as e:
+                log.warning('editor session: ' + str(e)[:160])
+                out['state_error'] = str(e)[:120]
             return jsonify(out)
     d = request.json or {}
     action = d.get('action')
     name = _edit_proj_name(d.get('name'))
-    if action not in ('new', 'open'):
+    if action not in ('new', 'open', 'delete'):
         return jsonify({'ok': False, 'error': 'action_invalid'}), 400
-    if action == 'open':
-        proj = os.path.join(STATE_DIR, 'editor', 'projects', name)
-        if not os.path.isfile(os.path.join(proj, 'concat.json')):
-            return jsonify({'ok': False, 'error': 'project_not_found'}), 404
+    with extask_lk:
+        exporting = EXTASK['running']
+    if exporting and action != 'delete':
+        return jsonify({'ok': False, 'error': 'export_running'}), 409
+    if action == 'delete':
+        with EDIT_SESSION['lock']:
+            proj = safe_path(os.path.join(EDITOR_ROOT, 'projects'), name)
+            if not os.path.isfile(os.path.join(proj, 'concat.json')):
+                return jsonify({'ok': False, 'error': 'project_not_found'}), 404
+            if EDIT_SESSION['project'] == proj:
+                try:
+                    if EDIT_SESSION['engine'] is not None:
+                        EDIT_SESSION['engine'].close()
+                except Exception:
+                    pass
+                EDIT_SESSION.update({'engine': None, 'project': ''})
+                if _edit_last_get() == proj:
+                    _edit_last_set('')
+            shutil.rmtree(proj, ignore_errors=True)
+            return jsonify({'ok': True, 'projects': _edit_projects_list()})
+    waited_from = time.time()
     with EDIT_SESSION['lock']:
-        b = _concat_engine_binary()
-        if not b:
-            return jsonify({'ok': False, 'error': 'concat_engine_missing'}), 400
+        if time.time() - waited_from > 1.0:
+            # 排在别的编辑请求后面（预览、命令、上一次还没完的切换）：留一条日志，免得界面卡住时无从判断
+            log.warning('editor session %s: waited %.1fs for the session lock' % (action, time.time() - waited_from))
         try:
             if EDIT_SESSION['engine'] is None:
-                roots = os.path.join(STATE_DIR, 'editor') + ':' + DLDIR
-                EDIT_SESSION['engine'] = ConcatEngine(b, roots)
+                EDIT_SESSION['engine'] = _edit_spawn()
+            if action == 'open':
+                proj = os.path.join(EDITOR_ROOT, 'projects', name)
+                if not os.path.isfile(os.path.join(proj, 'concat.json')):
+                    return jsonify({'ok': False, 'error': 'project_not_found'}), 404
             _edit_switch(EDIT_SESSION['engine'], action, name)
-            EDIT_SESSION['last_used'] = time.time()
+            _edit_save(EDIT_SESSION['engine'], EDIT_SESSION['project'])
+        except EngineRefused as e:
+            return jsonify({'ok': False, 'error': '引擎拒绝：' + str(e)[:200]}), 400
         except RuntimeError as e:
+            log.warning('editor session %s: %s' % (action, str(e)[:160]))
             return jsonify({'ok': False, 'error': str(e)[:160]}), 500
-        state = _edit_state(EDIT_SESSION['engine'], EDIT_SESSION['project'])
-        return jsonify({'ok': True, **_edit_serialize(state),
-                        'project': EDIT_SESSION['project'],
-                        'projects': _edit_projects_list()})
+        out = _edit_view(EDIT_SESSION['engine'], EDIT_SESSION['project'], scan=True)
+        out['projects'] = _edit_projects_list()
+        return jsonify(out)
+
 
 @app.route('/api/editor/close', methods=['POST'])
 def api_editor_close():
@@ -4231,12 +6140,13 @@ def api_editor_close():
             try:
                 if EDIT_SESSION['project']:
                     EDIT_SESSION['engine'].tool('project_close',
-                        {'path': EDIT_SESSION['project'], 'save': True}, 120)
+                                                {'path': EDIT_SESSION['project'], 'save': True}, 120)
                 EDIT_SESSION['engine'].close()
             except Exception:
                 pass
         EDIT_SESSION.update({'engine': None, 'project': ''})
     return jsonify({'ok': True})
+
 
 @app.route('/api/music/list')
 def api_music_list():
@@ -4258,13 +6168,14 @@ def api_autocut_start():
     music = str(data.get('music') or '')
     if music:
         music = MUSIC_DIR_NAME + '/' + music
+    lang = str(data.get('lang') or '')[:8]
     if not videos and not photos:
         return jsonify({'ok': False, 'error': 'no_media'}), 400
     with edit_job_lk:
         if EDIT['running']:
             return jsonify({'ok': False, 'error': 'already_running'}), 409
     threading.Thread(target=_autocut_worker,
-                     args=(videos, photos, target, music), daemon=True).start()
+                     args=(videos, photos, target, music, lang), daemon=True).start()
     return jsonify({'ok': True, 'videos': len(videos), 'target': target})
 
 @app.route('/api/autocut/status')
@@ -4500,6 +6411,10 @@ def api_cache_clear():
             ST['transcodes'] = {}
     if scope in ('all', 'preview'):
         n, t = _wipe_dir(PREVIEW_SRC_DIR); files += n; space += t
+        n, t = _wipe_dir(PROXY_DIR); files += n; space += t     # 预览代理也是缓存，缺了会重新生成
+        _PROXY_VALID.clear()
+        with PROXY['lk']:
+            PROXY['gen'] += 1         # 预览工程得重新镜像，回去用原片
     if scope in ('all', 'liv'):
         n, t = _wipe_dir(LIV_DIR); files += n; space += t
     msg = '清理缓存 ' + str(files) + ' 个文件 / ' + _human(space)
@@ -4518,8 +6433,14 @@ _generating = set()
 _gen_lk = threading.Lock()
 
 def extract_thumb(src, output, stream=False):
-    """Grab a frame for the thumbnail; retry without the seek on failure."""
-    input_opts = ['-threads', '1', '-user_agent', 'LunaDL/0.1'] if stream else ['-threads', '1']
+    """Grab a frame for the thumbnail; retry without the seek on failure.
+
+    只解关键帧：定位到第 1 秒之后取到的是「第 1 秒处或之后」的第一个关键帧，解一帧就出图。
+    解到第 1 秒那一帧要单线程解几十帧（4K60 素材实测 3 秒，只解关键帧 0.3 秒），而缩略图是在
+    预览锁里一条一条排着生成的：素材一多，第一次浏览时卡片要空上好几分钟。"""
+    input_opts = ['-threads', '1', '-skip_frame', 'nokey']
+    if stream:
+        input_opts += ['-user_agent', 'LunaDL/0.1']
     for lead in (['-ss', '1'], []):
         cmd = ['ffmpeg', '-y'] + lead + input_opts + [
             '-i', src, '-frames:v', '1', '-vf', 'scale=320:-2', '-q:v', '4', output]
@@ -4988,7 +6909,11 @@ def start_workers():
     threading.Thread(target=dl_worker, daemon=True).start()
     threading.Thread(target=auto_sync_worker, daemon=True).start()
     threading.Thread(target=_daily_best_worker, daemon=True).start()
-    addlog('Luna Sync 启动，WiFi 后端: ' + WIFI_BACKEND + '，无线网卡: ' + (IFACE or '未检测到'))
+    # 商店版不管理 Wi-Fi：日志面板是给用户看的，「后端: none、网卡未检测到」像出了故障，换成一句指路
+    if STORE_WIFI_LOCKED:
+        addlog('Luna Sync 启动；相机 Wi-Fi 请在系统的 Wi-Fi 设置里连接')
+    else:
+        addlog('Luna Sync 启动，WiFi 后端: ' + WIFI_BACKEND + '，无线网卡: ' + (IFACE or '未检测到'))
     addlog('素材保存目录: ' + DLDIR)
 
 def bridge_gateway_ips():

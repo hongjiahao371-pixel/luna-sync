@@ -12,6 +12,7 @@
 import json
 import logging
 import os
+import queue
 import shutil
 import subprocess
 import threading
@@ -26,46 +27,102 @@ ENGINE_CANDIDATES = [
 ]
 
 class ConcatEngine:
-    """一次任务一个进程：spawn `concat --mcp headless` 并走 MCP stdio 协议。"""
+    """一个 `concat --mcp headless` 进程，JSON-RPC over stdio。
 
-    def __init__(self, binary, roots):
+    线程安全：所有请求在一把锁上串行——导出线程每秒轮询 export_status 的同时，
+    界面线程还会发预览/编辑请求，两路并发读写同一根管道会让响应串号、大报文互相
+    截断。stdout 由独立线程读进队列，call() 才能真的按 timeout 返回，而不是卡死
+    在 readline 上把锁一直占着。
+    """
+
+    def __init__(self, binary, roots, stderr_path=None, nice=0):
         self.binary = binary
         self.roots = roots
         env = dict(os.environ)
         for k in ('http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY'):
             env.pop(k, None)
         env['CONCAT_MCP_ROOTS'] = roots
-        self.p = subprocess.Popen([binary, '--mcp', 'headless'],
+        # 引擎的 stderr 默认丢弃；给了路径就落盘（导出失败时唯一能看出原因的地方）
+        self._stderr = None
+        err = subprocess.DEVNULL
+        if stderr_path:
+            try:
+                os.makedirs(os.path.dirname(stderr_path), exist_ok=True)
+                self._stderr = open(stderr_path, 'ab')
+                err = self._stderr
+            except Exception:
+                self._stderr = None
+        cmd = [binary, '--mcp', 'headless']
+        if nice and shutil.which('nice'):
+            # nice(1) 直接 exec 成引擎进程，pid 不变。给预览引擎用：解码原片时它会把 CPU 吃满，
+            # 不降优先级的话，同一颗 CPU 上的编辑命令会被拖慢
+            cmd = ['nice', '-n', str(int(nice))] + cmd
+        self.p = subprocess.Popen(cmd,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=subprocess.DEVNULL, env=env,
-                                  text=True, bufsize=1)
+                                  stderr=err, env=env)
+        self._lk = threading.Lock()
+        self._q = queue.Queue()
+        self._reader = threading.Thread(target=self._pump, daemon=True)
+        self._reader.start()
         self._id = 0
         self._send({'jsonrpc': '2.0', 'method': 'initialize', 'params': {
             'protocolVersion': '2025-06-18', 'capabilities': {},
             'clientInfo': {'name': 'luna-sync', 'version': '1.0'}}})
         self._send({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
 
+    def _pump(self):
+        try:
+            for raw in self.p.stdout:
+                try:
+                    self._q.put(raw.decode('utf-8', 'replace'))
+                except Exception:
+                    break
+        finally:
+            self._q.put(None)
+
     def _send(self, obj):
-        self.p.stdin.write(json.dumps(obj) + '\n')
+        self.p.stdin.write((json.dumps(obj) + '\n').encode('utf-8'))
         self.p.stdin.flush()
 
+    def alive(self):
+        return self.p.poll() is None
+
+    # 慢调用记日志的门槛：等内部锁超过 1 秒，或引擎自己处理超过 8 秒
+    SLOW_WAIT = 1.0
+    SLOW_ENGINE = 8.0
+
     def call(self, method, params, timeout=120):
-        self._id += 1
-        rid = self._id
-        self._send({'jsonrpc': '2.0', 'id': rid, 'method': method, 'params': params})
-        deadline = time.time() + timeout
-        while time.time() < deadline:
-            line = self.p.stdout.readline()
-            if not line:
-                raise RuntimeError('concat engine stdout closed')
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                msg = json.loads(line)
-            except ValueError:
-                continue
-            if msg.get('id') == rid:
+        entered = time.monotonic()
+        with self._lk:
+            locked = time.monotonic()
+            if not self.alive():
+                raise RuntimeError('concat engine exited')
+            self._id += 1
+            rid = self._id
+            self._send({'jsonrpc': '2.0', 'id': rid, 'method': method, 'params': params})
+            deadline = time.monotonic() + timeout
+            while True:
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise RuntimeError('concat mcp timeout: ' + method)
+                try:
+                    line = self._q.get(timeout=min(left, 0.5))
+                except queue.Empty:
+                    if not self.alive():
+                        raise RuntimeError('concat engine stdout closed')
+                    continue
+                if line is None:
+                    raise RuntimeError('concat engine stdout closed')
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    msg = json.loads(line)
+                except ValueError:
+                    continue
+                if msg.get('id') != rid:
+                    # 事件通知，或上一轮超时后迟到的响应：都不是这一问的答案
+                    continue
                 if 'error' in msg:
                     raise RuntimeError('concat mcp: ' + json.dumps(msg['error'])[:200])
                 res = msg.get('result') or {}
@@ -73,10 +130,27 @@ class ConcatEngine:
                          if c.get('type') == 'text']
                 text = '\n'.join(texts)
                 try:
-                    return {'text': text, 'json': json.loads(text)}
+                    parsed = json.loads(text)
                 except ValueError:
-                    return {'text': text, 'json': None}
-        raise RuntimeError('concat mcp timeout: ' + method)
+                    parsed = None
+                # isError：引擎拒绝了一条命令，text 是它给窗口看的那句话
+                self._log_if_slow(method, params, locked - entered, time.monotonic() - locked)
+                return {'text': text, 'json': parsed, 'isError': bool(res.get('isError'))}
+
+    def _log_if_slow(self, method, params, waited, engine_s):
+        """慢调用留一条日志：等内部锁的时间（排在别的调用后面）和引擎自身的耗时分开记。
+
+        2026-12-01 真机上打开一个 25 片段的工程用过一次 51 秒，之后同一个容器里再也复现不了；
+        当时没有任何计时，分不清是排队还是引擎慢。渲染原片的预览帧本来就可能超过门槛，属正常。
+        """
+        try:
+            if waited < self.SLOW_WAIT and engine_s < self.SLOW_ENGINE:
+                return
+            name = params.get('name') if isinstance(params, dict) else None
+            log.warning('concat slow call: %s%s engine %.1fs, waited %.1fs for the pipe lock'
+                        % (method, (' ' + str(name)) if name else '', engine_s, waited))
+        except Exception:
+            pass
 
     def tool(self, name, arguments, timeout=300):
         return self.call('tools/call', {'name': name, 'arguments': arguments}, timeout)
@@ -91,6 +165,13 @@ class ConcatEngine:
                 self.p.kill()
             except Exception:
                 pass
+        finally:
+            if self._stderr is not None:
+                try:
+                    self._stderr.close()
+                except Exception:
+                    pass
+                self._stderr = None
 
 def _elf_machine(path):
     """读 ELF 头 e_machine；非 ELF（脚本/文本）返回 None。0x3E=x86_64，0xB7=AArch64。"""
