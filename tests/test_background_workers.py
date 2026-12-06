@@ -705,6 +705,7 @@ class LibraryRenderTests(unittest.TestCase):
         self.assertEqual(len(names), 1)
         self.assertTrue(names[0].startswith('Auto-Edit-') and names[0].endswith('.mp4'), names)
         self.assertEqual(wa.EDIT['output'], '自动剪辑/' + names[0])
+        self.assertEqual(wa.ST['lib_rev'], 1)                 # 素材库里多了成片：通知页面重新扫描
 
     def test_concat_engine_failure_then_ffmpeg_failure_leaves_no_broken_file(self):
         wa = self.wa
@@ -731,12 +732,14 @@ class LibraryRenderTests(unittest.TestCase):
         def ok_run(args, t=30):
             _write(args[-1], b'movie')
             return types.SimpleNamespace(returncode=0)
+        self.assertEqual(wa.ST['lib_rev'], 0)                 # 两条路都失败了：素材库没变，不通知
         with _Patch(wa, _concat_engine_binary=lambda: None, run=ok_run, _concat_probe=lambda p: (1920, 1080, 30, 10.0)):
             wa._concat_worker(['a.mp4'], [])
         names = self._listing('拼接')
         self.assertEqual(len(names), 1)
         self.assertTrue(names[0].startswith('拼接-') and names[0].endswith('.mp4'), names)
         self.assertEqual(wa.CCTASK['engine'], 'FFmpeg')
+        self.assertEqual(wa.ST['lib_rev'], 1)                 # 拼接成功：通知页面重新扫描
 
     def test_montage_command_states_the_container_format(self):
         wa = self.wa
@@ -753,6 +756,35 @@ class LibraryRenderTests(unittest.TestCase):
         with _Patch(wa, run=run, _has_audio=lambda p: False):
             wa._render_montage(plan, '', out)
         self.assertEqual(calls[-1][-3:], ['-f', 'mp4', out])
+
+    def test_a_delivered_export_tells_the_open_page_to_rescan(self):
+        """剪辑工作台导出完成：成片进了素材库，要通知已经打开着的页面重新扫描。
+        以前不通知——导出完切到「本地已下载」，刚导出的成片不在列表里，要等下一次扫描才出现
+        （2026-12-06 录介绍视频时从成片抽帧里看出来）"""
+        wa = self.wa
+        out = os.path.join(wa.EDITOR_ROOT, 'exports', 'edit-20261206-120000.mp4')
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+
+        eng = types.SimpleNamespace(tool=lambda name, args=None, timeout=120: {'json': {'state': 'done', 'fraction': 1.0}})
+
+        def start(e, name, args=None, timeout=120):
+            _write(out, b'movie')                             # 引擎开始导出并写出了成片
+            return {'json': {'job': 'j1'}}
+        self.assertEqual(wa.ST['lib_rev'], 0)
+        with _Patch(wa, _eng=start, _engine_error_tail=lambda: ''):
+            wa._export_worker(eng, 'p', {}, out)
+        self.assertEqual(wa.EXTASK['phase'], 'done', wa.EXTASK)
+        names = [n for n in self._listing('剪辑') if n.startswith('剪辑-')]      # 成片文件名用的是入库时刻
+        self.assertEqual(len(names), 1, names)
+        with open(os.path.join(self.dirs[0], names[0]), 'rb') as f:
+            self.assertEqual(f.read(), b'movie')
+        self.assertEqual(os.listdir(os.path.dirname(out)), [])                  # exports/ 里的源文件已经搬走
+        self.assertEqual(wa.ST['lib_rev'], 1)
+        for holder, key, value in ((wa.SETTINGS, 'web_password', wa.hash_password('test-pass')), (wa.ST, 'privacy_version', wa.PRIVACY_VERSION)):
+            old = holder.get(key); holder[key] = value; self.addCleanup(holder.__setitem__, key, old)
+        with wa.app.test_client() as c:                       # 页面轮询的状态接口里带着这个数字
+            self.assertEqual(c.post('/api/auth/login', json={'password': 'test-pass'}).status_code, 200)
+            self.assertEqual(c.get('/api/state').get_json()['lib_rev'], 1)
 
     def test_temp_files_left_by_interrupted_renders_are_removed_at_startup(self):
         """应用被停掉时渲染到一半的临时文件：下次启动清掉。别的工具留下的 .part 不动（不一定是我们的）"""

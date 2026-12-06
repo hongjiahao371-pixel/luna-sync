@@ -3,7 +3,7 @@
 提交新版本时复制到开发者门户的「版本更新说明」字段（上限 5000 字符）。
 粘贴前删除尚未包含在当前构建中的条目。
 
-## v1.2.0 (build 63) · 剪辑工作台 / Edit Studio
+## v1.2.0 (build 64) · 剪辑工作台 / Edit Studio
 
 zh-CN:
 
@@ -27,6 +27,7 @@ zh-CN:
 18. 修复：相机拍的 4K 素材，时间轴上的画面缩略条和素材库的悬停预览长时间出不来，生成时还占满处理器。现在只读取关键帧，几秒内完成；某一条生成出错也不会影响后面的素材
 19. 修复：自动剪辑分析较长的 4K 素材太慢，超过十分钟的素材会被整段跳过。长素材现在只取关键帧来分析，快上百倍
 20. 修复：保存过的相册项目在刷新页面或换一台设备打开后不出现在相册下拉里（数据没有丢，只是没有加载）。另外相机没连着时，打开页面头一两秒本地素材库是空的；现在本地素材和相册项目先显示，不用等相机
+26. 修复：窗口较宽（1920 像素）时「更多 ▾」菜单伸出面板被裁掉一半，「回收站」等入口点不到；现在菜单会自动挪到面板里面。另外剪辑工作台导出、自动剪辑、视频拼接完成后，本地素材库会自己刷新，新成片马上出现在列表里
 25. 修复：升级或重启后，第一次打开包含较长素材的工程要等 50 多秒，期间所有剪辑操作都在排队。原因是检查预览代理是否可用时把长素材整段解码了一遍；现在不论素材多长，两秒内完成
 24. 修复：剪辑工作台打不开时，如果是网络中断或服务正在重启，界面显示「剪辑引擎不可用：Failed to fetch」，容易误以为引擎坏了；现在会说明是连接服务失败，并提示稍后重试。英文界面下，部分提示冒号后面的原因仍是中文的问题也一并修复
 23. 修复：自动剪辑、视频拼接渲染到一半出错或应用被停掉时，素材库里会留下一个打不开的半截成片。现在先写成临时文件、完成了才改成正式文件；剪辑工作台的成片如果已经导出完成但没能放进素材库（例如空间不够），下次启动会自动补放进去
@@ -55,6 +56,7 @@ en-US:
 18. Fix: filmstrip thumbnails for 4K camera clips (the strips on the timeline and the hover preview in the library) took a very long time to appear and hogged the CPU while being generated. They are now built from keyframes in a few seconds, and one failed clip no longer stops the others
 19. Fix: auto-cut analysis of long 4K clips was so slow that clips over about ten minutes were skipped entirely. Long clips are now analyzed from keyframes — about a hundred times faster
 20. Fix: saved photo projects were missing from the album list after reloading the page or opening the app on another device (the data was never lost, it just was not loaded). Also, with the camera not connected, the local library stayed empty for the first second or two after opening the page; local files and photo projects now show up first, without waiting for the camera
+26. Fix: in wide windows (1920 px) the "More ▾" menu stuck out of the panel and was cut in half, so entries such as Trash could not be clicked. The menu now shifts to stay inside. Also, after an export, auto-cut or join finished, the local library now refreshes on its own and shows the new video right away
 25. Fix: after an upgrade or a restart, the first time a project containing longer clips was opened took 50+ seconds with every editing action waiting in between. Checking whether the preview proxies were still usable decoded long clips in full; it now takes under two seconds regardless of clip length
 24. Fix: when the Edit Studio could not be opened because the network was interrupted or the service was restarting, the screen said "Edit engine unavailable: Failed to fetch", which suggested a broken engine. It now says the service could not be reached and to try again shortly. Also fixed: in the English UI, the reason shown after the colon in some of these messages was still in Chinese
 23. Fix: when an auto-cut or a join was interrupted by an error or by the app being stopped, a broken, unopenable video was left in the library. Results are now written to a temporary file and renamed only once complete. An Edit Studio export that finished but could not be placed in the library (for example, no space left) is placed there automatically at the next startup

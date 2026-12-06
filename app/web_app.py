@@ -3742,6 +3742,16 @@ def _render_montage(plan, music_rel, out_path, progress_cb=None):
     if result.returncode != 0 or not os.path.exists(out_path):
         raise RuntimeError('ffmpeg montage failed: ' + (result.stderr or '')[-800:])
 
+def _library_changed():
+    """后台往素材库里写了成片（剪辑工作台导出、自动剪辑、视频拼接、启动时补搬上次没搬完的）。
+
+    已经打开着的页面靠 /api/state 里的这个数字发现素材库变了，重新扫一遍。以前只有启动补搬会通知：
+    剪辑工作台里导出完成、切到「本地已下载」，刚导出的成片并不在列表里，要等到下一次扫描才冒出来
+    （2026-12-06 录介绍视频时从成片抽帧里看出来）。"""
+    with lk:
+        ST['lib_rev'] += 1
+
+
 RENDER_PART = '.luna.part'      # 往素材库里写成片过程中的临时文件后缀（以 .part 结尾 = 素材库索引不看它）
 
 
@@ -3826,6 +3836,7 @@ def _autocut_worker(video_rels, photo_rels, target, music_rel, lang=''):
         os.makedirs(out_dir, exist_ok=True)
         out_path = safe_path(out_dir, '%s-%s.mp4' % (_export_prefix(lang, auto=True), time.strftime('%Y%m%d-%H%M%S')))
         _library_render(out_path, lambda part: _render_montage(plan, music_rel, part))
+        _library_changed()
         with edit_job_lk:
             EDIT['running'] = False
             EDIT['output'] = '自动剪辑/' + os.path.basename(out_path)
@@ -3929,6 +3940,7 @@ def _concat_worker(video_rels, trims):
                     CCTASK.update({'running': False,
                                    'output': '拼接/' + os.path.basename(out_path),
                                    'engine': 'Concat'})
+                _library_changed()
                 addlog('视频拼接完成（Concat 引擎）：%s，%d 段' % (os.path.basename(out_path), len(segs)))
                 return
             except Exception as e:
@@ -3955,6 +3967,7 @@ def _concat_worker(video_rels, trims):
         with concat_lk:
             CCTASK.update({'running': False, 'output': '拼接/' + os.path.basename(out_path),
                            'engine': 'FFmpeg'})
+        _library_changed()
         addlog('视频拼接完成（FFmpeg）：%s，%d 段' % (os.path.basename(out_path), len(segs)))
     except Exception as e:
         log.warning('concat:' + str(e)[:120])
@@ -5123,9 +5136,7 @@ def _exports_recover(names):
     if removed:
         addlog('已清理上次没导完的半截文件 %d 个' % removed)
     if delivered:
-        # 已经打开着的页面靠这个数字发现素材库变了，重新扫一遍
-        with lk:
-            ST['lib_rev'] += 1
+        _library_changed()
 
 
 def _render_part_names():
@@ -5663,6 +5674,7 @@ def _export_worker(eng, proj, args, out, lang=''):
         os.makedirs(out_dir, exist_ok=True)
         final = safe_path(out_dir, '%s-%s.mp4' % (_export_prefix(lang), time.strftime('%Y%m%d-%H%M%S')))
         _deliver_finished(out, final)
+        _library_changed()
         addlog('剪辑工作台导出：' + os.path.basename(final))
         with extask_lk:
             EXTASK.update({'running': False, 'phase': 'done', 'stage': 'done', 'pct': 100,

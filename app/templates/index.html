@@ -1593,10 +1593,23 @@ function pickState(it){var p=PICKS[pickKey(it)];return p&&p.mark?p.mark:''}
 function pickBadge(key){var m=PICKS[key]&&PICKS[key].mark;if(!m)return '';return m==='keep'?'<span class="badge pk-keep">'+esc(tr('keptBadge'))+'</span>':'<span class="badge pk-reject">'+esc(tr('rejectBadge'))+'</span>'}
 /* ---- toolbar dropdown menus ---- */
 function closeMenus(){var m1=$('toolsMenu'),m2=$('moreMenu');if(m1)m1.style.display='none';if(m2)m2.style.display='none';}
+// 下拉菜单默认贴着按钮右缘往左展开。按钮落在行的最左边时（1920 宽的窗口里「更多 ▾」就是这样），
+// 菜单会伸出面板的左缘、被面板的「溢出隐藏」裁掉一半：只看得见一小块空白，菜单项看不见也点不到——
+// 「回收站」「重复清理」等入口因此点不到（2026-12-06 录介绍视频时发现）。打开时量一下，伸出去了就改成左对齐。
+function fitDropdown(menu){
+  if(!menu)return;
+  menu.style.left='';menu.style.right='';
+  var box=menu.parentElement;                 // 向上找到会裁掉它的那一级：横向溢出不是 visible 的最近祖先
+  while(box&&box!==document.body){if(getComputedStyle(box).overflowX!=='visible')break;box=box.parentElement}
+  if(!box||box===document.body)return;
+  var m=menu.getBoundingClientRect(),r=box.getBoundingClientRect();
+  if(m.left<r.left){menu.style.left='0';menu.style.right='auto';m=menu.getBoundingClientRect()}
+  if(m.right>r.right){menu.style.left='auto';menu.style.right='0'}
+}
 (function(){
   var bt=$('bTools'),tm=$('toolsMenu'),bm=$('bMore'),mm=$('moreMenu');
-  if(bt)bt.onclick=function(e){e.stopPropagation();var open=tm.style.display==='block';closeMenus();tm.style.display=open?'none':'block'};
-  if(bm)bm.onclick=function(e){e.stopPropagation();var open=mm.style.display==='block';closeMenus();mm.style.display=open?'none':'block'};
+  if(bt)bt.onclick=function(e){e.stopPropagation();var open=tm.style.display==='block';closeMenus();tm.style.display=open?'none':'block';if(!open)fitDropdown(tm)};
+  if(bm)bm.onclick=function(e){e.stopPropagation();var open=mm.style.display==='block';closeMenus();mm.style.display=open?'none':'block';if(!open)fitDropdown(mm)};
   document.addEventListener('click',function(e){
     if(!e.target.closest || !e.target.closest('.dropdown')) closeMenus();
   });
