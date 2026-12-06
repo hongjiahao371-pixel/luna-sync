@@ -435,6 +435,9 @@ td.muted{color:var(--muted);font-size:12.5px}
 .card .del{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:7px;display:none;place-items:center;margin:0;background:rgba(255,255,255,.92);border:1px solid rgba(255,255,255,.95);color:#5a6a7a;box-shadow:0 3px 10px -2px rgba(31,44,67,.2)}
 .card .del:hover{background:var(--danger-soft);border-color:rgba(196,68,60,.3);color:var(--danger)}
 .card:hover .del{display:grid}
+/* 重复清理面板里「一组重复文件」的分组卡片。它不是素材卡片：不能借用 .card ——那个样式带固定高度 140px 和溢出隐藏，
+   会把缩略图下面的文件名和「保留 / 重复」标记整行裁掉（2026-12-07 多分辨率巡检发现，自 fa77fca 起一直如此） */
+.dup-group{border-radius:12px;background:rgba(255,255,255,.72);border:1px solid rgba(255,255,255,.9);box-shadow:0 10px 26px -14px rgba(31,44,67,.2),inset 0 1px 0 rgba(255,255,255,.9);margin-bottom:14px;padding:12px}
 .wall-empty{grid-column:1/-1;min-height:100%;display:grid;place-items:center;align-content:center;justify-items:center;padding:48px 16px;text-align:center;color:var(--muted)}
 .wall-empty::before{content:'';width:72px;height:72px;margin-bottom:16px;border-radius:22px;border:1px solid rgba(255,255,255,.9);background:rgba(255,255,255,.6) center/30px no-repeat;box-shadow:0 10px 24px -12px rgba(31,44,67,.18),inset 0 1px 0 rgba(255,255,255,.9)}
 .wall-empty small{color:var(--muted);font-size:12.5px}
@@ -2272,7 +2275,7 @@ function dupScan(){
     var body=$('dupBody');body.innerHTML='';
     if(!groups.length)return;
     groups.forEach(function(g){
-      var card=document.createElement('div');card.className='card';card.style.cssText='margin-bottom:14px;padding:12px';
+      var card=document.createElement('div');card.className='dup-group';
       var head=document.createElement('div');head.style.cssText='display:flex;align-items:center;gap:8px;margin-bottom:8px';
       head.innerHTML='<strong style="font-size:13px">保留：'+g.keep.split('/').pop()+'</strong>'+
         '<span style="color:var(--muted);font-size:12px">重复 '+g.dupes.length+' 个 · 可释放 '+fmtSize(g.waste)+'</span>'+
@@ -2280,10 +2283,12 @@ function dupScan(){
       card.appendChild(head);
       var row=document.createElement('div');row.style.cssText='display:flex;gap:10px;flex-wrap:wrap';
       var mk=function(rel,label,badge){
-        var c=document.createElement('label');c.style.cssText='width:132px;cursor:pointer;position:relative;display:block';
+        var nm=rel.split('/').pop();
+        var c=document.createElement('label');c.style.cssText='width:132px;cursor:pointer;position:relative;display:block';c.title=rel;
         c.innerHTML='<img src="/thumb/'+encodeURIComponent(rel)+'" style="width:132px;height:88px;object-fit:cover;border-radius:8px;display:block">'+
-          '<div style="font-size:11px;margin-top:4px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+rel.split('/').pop()+'</div>'+
-          '<div style="font-size:11px;color:'+badgeColor(badge)+'">'+label+'</div>';
+          '<div style="font-size:11px;margin-top:4px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+nm+'</div>'+
+          '<div style="font-size:11px;color:'+badgeColor(badge)+'">'+label+'</div>'+
+          '<div style="font-size:10.5px;margin-top:1px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+esc(rel.slice(0,rel.length-nm.length-1))+'</div>';
         revealImg(c.querySelector('img'));
         var cb=document.createElement('input');cb.type='checkbox';cb.style.cssText='position:absolute;top:6px;left:6px';
         cb.checked=false;cb.disabled=(label==='保留');
