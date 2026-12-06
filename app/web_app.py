@@ -462,6 +462,48 @@ def cam_on():
     except OSError:
         return False
 
+# 相机「端口通、但列文件失败」时的退避与日志节流（2026-12-07）。
+# 以前：后台探测到端口通就判「已连接」→ 触发自动同步检查 → 列文件失败 → 判「未连接」→ 12 秒后又「已连接」……
+# 每一轮往日志里写同样三行，十来分钟就把日志面板刷满，顶栏的相机状态也每 12 秒闪一下
+# （相机出错、或相机 IP 被别的设备占着时就会这样；巡检截图里看到才发现）。
+# 现在：列文件失败后按 CAM_FAIL_BACKOFF 退避，到时间才重试；退避期间端口通也不算「已连接」；
+# 同一种失败 5 分钟内只记一轮日志（一轮里相继出现的几行照常一起记）。手动扫描不受节流，每次都记。
+CAM_FAIL = {'n': 0, 'next_at': 0.0, 'logged_at': 0.0, 'round_at': 0.0, 'down_since': 0.0}
+CAM_FAIL_BACKOFF = (30, 60, 120, 240, 480, 600)
+CAM_FAIL_LOG_SECS = 300
+CAM_FAIL_ROUND_SECS = 6
+CAM_FAIL_GONE_SECS = 120      # 端口连续这么久不通（相机关机或重启过）→ 再出现时立刻检查，不等退避
+
+def cam_fail_active():
+    """上一次列文件失败之后还没成功过。"""
+    return CAM_FAIL['n'] > 0
+
+def cam_fail_waiting():
+    """还在退避时间里。"""
+    return cam_fail_active() and time.time() < CAM_FAIL['next_at']
+
+def cam_fail_clear():
+    with lk:
+        CAM_FAIL.update(n=0, next_at=0.0, logged_at=0.0, round_at=0.0)
+
+def cam_fail_note():
+    """列文件失败了一次：记次数，算出下一次重试的时间。"""
+    with lk:
+        delay = CAM_FAIL_BACKOFF[min(CAM_FAIL['n'], len(CAM_FAIL_BACKOFF) - 1)]
+        CAM_FAIL['n'] = min(CAM_FAIL['n'] + 1, 9999)
+        CAM_FAIL['next_at'] = time.time() + delay
+
+def cam_fail_log(message):
+    """自动检查那一轮里的日志行：同一种失败 5 分钟内只记一轮（6 秒内相继出现的几行算同一轮）。"""
+    now = time.time()
+    with lk:
+        if now - CAM_FAIL['round_at'] > CAM_FAIL_ROUND_SECS:
+            if now - CAM_FAIL['logged_at'] <= CAM_FAIL_LOG_SECS:
+                return
+            CAM_FAIL['logged_at'] = now
+        CAM_FAIL['round_at'] = now
+    addlog(message)
+
 def load_saved_wifi():
     try:
         if os.path.exists(WIFI_FILE):
@@ -604,7 +646,10 @@ def trigger_auto_sync_check(reason):
         enabled = ST['auto_sync']
     if not enabled:
         return
-    addlog(reason)
+    if cam_fail_active():
+        cam_fail_log(reason)
+    else:
+        addlog(reason)
     threading.Thread(target=auto_sync_once, kwargs={'manual': True}, daemon=True).start()
 
 def keeper():
@@ -620,7 +665,20 @@ def keeper():
             with lk:
                 ST['wifi_current'] = cur
             on_target = wifi_on_target()
-            probe_ok = on_target and cam_on()
+            reachable = on_target and cam_on()
+            now = time.time()
+            if reachable:
+                CAM_FAIL['down_since'] = 0.0
+            elif not CAM_FAIL['down_since']:
+                CAM_FAIL['down_since'] = now
+            elif now - CAM_FAIL['down_since'] >= CAM_FAIL_GONE_SECS:
+                cam_fail_clear()              # 相机消失了一阵又回来：当作重新连接，不用等退避
+            with lk:
+                auto_on = ST['auto_sync']
+            # 开着自动同步、且上次列文件失败后还没成功过：端口通也不算「已连接」，等退避到了再自动检查一次。
+            # 没开自动同步时不会有这个循环，照旧按端口通不通显示
+            blocked = reachable and auto_on and cam_fail_active()
+            probe_ok = reachable and not blocked
             with lk:
                 was_connected = ST['connected']
                 if on_target:
@@ -630,7 +688,10 @@ def keeper():
                 else:
                     connected, camera_failures = False, 0
                 ST['connected'] = connected
-            if probe_ok and not was_connected:
+            if blocked:
+                if now >= CAM_FAIL['next_at']:
+                    trigger_auto_sync_check('检测到 Luna 有响应，重试自动同步检查')
+            elif probe_ok and not was_connected:
                 trigger_auto_sync_check('检测到 Luna 已连接，开始自动同步检查')
         except Exception as e:
             log.warning('keeper:' + str(e)[:50])
@@ -746,7 +807,8 @@ def local_file_complete(item, local):
 def local_dest_for(item):
     return safe_path(DLDIR, file_key(item))
 
-def refresh():
+def refresh(quiet_fail=False):
+    """quiet_fail=True：这是自动检查那一轮，失败日志走节流（cam_fail_log）；手动扫描不传，照常每次都记。"""
     if not privacy_accepted():
         return False
     with refresh_lk:
@@ -764,9 +826,14 @@ def refresh():
                 f['status'] = '完成' if local_file_complete(f, loc) else '就绪'
             with lk:
                 ST['files'] = files; ST['connected'] = True
+            cam_fail_clear()                   # 列文件成功：之前的失败和退避一笔勾销
             return True
         except Exception as e:
-            addlog('列文件失败:' + str(e)[:60])
+            if quiet_fail:
+                cam_fail_log('列文件失败:' + str(e)[:60])
+            else:
+                addlog('列文件失败:' + str(e)[:60])
+            cam_fail_note()
             with lk:
                 ST['connected'] = False
             return False
@@ -835,13 +902,15 @@ def auto_sync_once(manual=False):
             if manual:
                 addlog('自动同步队列执行中，本轮无需重复扫描')
             return 0
+        if not manual and cam_fail_waiting():
+            return 0                           # 上次列文件失败后还在退避：到时间由后台探测那一路重试
         if not prepare_auto_sync_connection():
             if manual:
                 addlog('自动同步未开始: 相机未就绪')
             return 0
-        if not refresh():
+        if not refresh(quiet_fail=True):
             if manual:
-                addlog('自动同步未开始: 扫描相机文件失败')
+                cam_fail_log('自动同步未开始: 扫描相机文件失败')
             return 0
         with lk:
             include_lrv = ST['auto_sync_lrv']
@@ -1337,6 +1406,7 @@ def api_auto_sync():
         addlog('自动同步已关闭' + (': ' + '，'.join(detail) if detail else ''))
     elif 'enabled' in data:
         addlog('自动同步已开启')
+        cam_fail_clear()                       # 不用等上一次失败留下的退避
     if 'include_lrv' in data:
         addlog('自动同步 LRV 已' + ('开启' if include_lrv else '关闭'))
     if 'enabled' in data and enabled:

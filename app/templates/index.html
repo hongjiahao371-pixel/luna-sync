@@ -1483,6 +1483,7 @@ function logText(s){
     [/^自动同步已开启，开始检查$/,'Auto sync enabled; starting check'],
     [/^检测到 Luna 已连接，开始自动同步检查$/,'Luna connected; starting auto sync check'],
     [/^Luna WiFi 已连接，开始自动同步检查$/,'Luna Wi-Fi connected; starting auto sync check'],
+    [/^检测到 Luna 有响应，重试自动同步检查$/,'Luna is responding; retrying auto sync check'],
     [/^自动同步已停止 (.+)$/,'Auto sync stopped: $1'],
     [/^已取消 (.+)$/,'Cancelled: $1'],
     [/^连接失败: (.+)$/,function(m,why){return 'Connection failed: '+(why==='密码错误'?'wrong password':why)}]
