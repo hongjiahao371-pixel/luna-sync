@@ -3,7 +3,7 @@
 提交新版本时复制到开发者门户的「版本更新说明」字段（上限 5000 字符）。
 粘贴前删除尚未包含在当前构建中的条目。
 
-## v1.2.0 (build 65) · 剪辑工作台 / Edit Studio
+## v1.2.0 (build 66) · 剪辑工作台 / Edit Studio
 
 zh-CN:
 
@@ -34,8 +34,8 @@ zh-CN:
 25. 修复：升级或重启后，第一次打开包含较长素材的工程要等 50 多秒，期间所有剪辑操作都在排队。原因是检查预览代理是否可用时把长素材整段解码了一遍；现在不论素材多长，两秒内完成
 26. 修复：窗口较宽（1920 像素）时「更多 ▾」菜单伸出面板被裁掉一半，「回收站」等入口点不到；现在菜单会自动挪到面板里面。另外剪辑工作台导出、自动剪辑、视频拼接完成后，本地素材库会自己刷新，新成片马上出现在列表里
 27. 修复：「重复清理」面板里，每张缩略图下面的文件名和「保留 / 重复」标记被裁掉看不到；现在都显示出来，并加上所在文件夹（鼠标悬停可看完整路径），同名的副本也能分清
-28. 修复：开着自动同步时，如果相机网络是通的但读取文件列表失败（相机出错、或相机地址被别的设备占用），日志面板每 12 秒就被同样三行提示刷屏、相机状态灯不停闪烁。现在失败后会逐步拉长重试间隔（30 秒到 10 分钟），同样的失败 5 分钟内只记一次；手动扫描照常每次都记
-29. 修复：窗口不够宽时顶栏放不下（英文界面约 1390 像素宽以下、中文约 1040 以下），状态标签互相重叠，更窄时整页被撑宽、右侧被切掉——现在按钮组自动换到第二行；「添加照片到项目」里的卡片在窗口较矮或较窄时被压扁、文件名被挤掉——现在保持完整高度，放不下可以滚动；「工具 ▾」菜单在较矮的窗口里底部被面板裁掉——现在收在面板里，菜单项多时在菜单内滚动
+28. 修复：开着自动同步时，如果相机网络是通的但读取文件列表失败（相机出错、或相机地址被别的设备占用），日志面板每 12 秒就被同样三行提示刷屏、相机状态灯不停闪烁。现在失败后会逐步拉长重试间隔（30 秒到 10 分钟），同样的失败之后最多 30 分钟提醒一次；手动扫描照常每次都记
+29. 修复：窗口不够宽时顶栏放不下（英文界面约 1390 像素宽以下、中文约 1040 以下），状态标签互相重叠，更窄时整页被撑宽、右侧被切掉——现在按钮组自动换到第二行；「添加照片到项目」里的卡片在窗口较矮或较窄时被压扁、文件名被挤掉——现在保持完整高度，放不下可以滚动；「工具 ▾」菜单在较矮的窗口里底部被面板裁掉——现在收在面板里，菜单项多时在菜单内滚动；手机宽度的英文界面里，首次使用的授权面板上「Agree and continue」按钮的文字折成两行、第二行被裁掉——现在两个按钮放不下一行时各占一行
 
 en-US:
 
@@ -45,29 +45,29 @@ en-US:
 4. Keyframes for scale, position, rotation, opacity and volume
 5. 128 built-in effects, transitions, filters and audio effects — stackable, each adjustable or removable
 6. Text titles: font, size, weight, color, stroke, shadow, background, alignment
-7. Multiple projects: projects are stored on the NAS and the last one is restored after a restart
+7. Multiple projects: stored on the NAS, the last one restored after a restart
 8. Export at 480p–4K with a quality setting; results go to the "剪辑" (Edits) folder in the media directory
 9. Faster 4K preview: low-res proxies are generated in the background (thumbnail placeholders meanwhile); exports always use the original footage
 10. Video joining now renders offline with the open-source Concat engine for more precise joins and trims
 11. Layout adapts to narrow windows and phone widths
-12. New Tools ▸ AI settings: enter the two service addresses AI search uses in the app (optional, off by default; you provide the addresses)
-13. The Edit Studio and log panel now come in English too, following the top-bar language switch
+12. New Tools ▸ AI settings: enter the two service addresses AI search uses in the app (optional, off by default; you provide them)
+13. The Edit Studio and log panel also come in English, following the top-bar language switch
 14. New Trash entry in the More menu: trashed files can be restored (kept 7 days), deleted forever, or emptied
 15. Fixes: some dialog titles showed internal key names (tagTitle / asDone / exportZipped); the empty-trash confirmation showed English in the Chinese UI
 16. Switching projects shows "Opening…" and briefly disables the project list, so a slow open no longer looks frozen
 17. Fix: applying or removing two effects in quick succession could undo the first one. Edits now run in order; while one is pending its chain item is dimmed and the top bar shows "Working…"
-18. Fix: filmstrip thumbnails for 4K camera clips (timeline strips and hover preview) took very long and maxed out the processor. Only keyframes are read now, finishing within seconds; an error on one clip no longer affects others
+18. Fix: filmstrip thumbnails for 4K camera clips (timeline strips and hover preview) took very long and maxed out the processor. Only keyframes are read now, finishing in seconds; an error on one clip no longer affects others
 19. Fix: auto-cut analysis of long 4K clips was so slow that clips over ten minutes were skipped. Long clips are now analyzed from keyframes — about a hundred times faster
 20. Fix: saved photo projects were missing from the album list after a reload or on another device. Also, with the camera not connected the local library stayed empty for a second or two; local files and projects now show at once
-21. In the English UI, exports are named `Edit-<date>-<time>.mp4` (`Auto-Edit-…` for auto-cut); Chinese UI unchanged
-22. Fix: when the app was stopped during an export (upgrade, restart), unfinished files stayed on disk and took up space; they are now cleaned up at startup. An export that had finished but was never moved into the Edits folder is placed there automatically unless an identical copy already exists
-23. Fix: an auto-cut or join interrupted by an error or by the app being stopped left a broken video. Results are now written to a temporary file and renamed only once complete. An Edit Studio export that finished but could not be placed in the library (no space, say) is placed there on the next start
-24. Fix: when the Edit Studio could not be opened because the network was down or the service was restarting, it said "Edit engine unavailable: Failed to fetch"; it now says the service could not be reached, retry shortly. Also: in the English UI, the reason after the colon in some messages was still Chinese
+21. In English, exports are named `Edit-<date>-<time>.mp4` (`Auto-Edit-…` for auto-cut); Chinese UI unchanged
+22. Fix: when the app was stopped during an export (upgrade, restart), unfinished files stayed on disk and took up space; they are now cleaned up at startup. An export that had finished but was never moved into the Edits folder is placed there automatically unless an identical copy exists
+23. Fix: an auto-cut or join interrupted by an error or by the app being stopped left a broken video. Results are now written to a temporary file and renamed only once complete. An Edit Studio export that finished but could not be placed in the library (no space, say) is placed there next start
+24. Fix: when the Edit Studio could not be opened because the network was down or the service was restarting, it said "Edit engine unavailable: Failed to fetch"; it now says the service could not be reached, retry shortly. Also: in English, the reason after the colon in some messages was still Chinese
 25. Fix: after an upgrade or restart, first opening a project with longer clips took 50+ seconds with every edit waiting: checking preview proxies decoded long clips in full. Now under two seconds whatever the clip length
-26. Fix: in wide windows (1920 px) the "More ▾" menu stuck out of the panel and was cut in half, so entries like Trash could not be clicked; it now stays inside. The local library also refreshes itself after an export, auto-cut or join
-27. Fix: in Duplicate cleanup, the file name and Keep/Duplicate label under each thumbnail were cut off. They now show, with each file's folder (hover for the full path), so same-named copies can be told apart
-28. Fix: with auto sync on, a camera that answered but could not list its files flooded the log every 12 seconds and made the status light blink. Retries now back off (30 s to 10 min) and a repeat failure is logged once per 5 min; manual scans log every time
-29. Fixes for narrow or short windows: the top bar now wraps instead of squeezing status pills or overflowing the page (it needed about 1390 px in English, 1040 px in Chinese); Add photos cards are no longer squashed (file names were hidden); a tall Tools menu stays inside the panel and scrolls
+26. Fix: in wide windows (1920 px) the "More ▾" menu stuck out of the panel and was cut in half, so entries like Trash could not be clicked; it now stays inside. The local library also refreshes after an export, auto-cut or join
+27. Fix: in Duplicate cleanup, the file name and Keep/Duplicate label under each thumbnail were cut off. They now show with each file's folder (hover for the full path), so same-named copies can be told apart
+28. Fix: with auto sync on, a camera that answered but could not list its files flooded the log every 12 seconds and made the status light blink. Retries now back off (30 s to 10 min) and repeat failures are logged at most once per 30 min; manual scans log each time
+29. Fixes for narrow or short windows: the top bar now wraps instead of squeezing status pills or overflowing the page (needed ~1390 px in English, ~1040 in Chinese); Add photos cards are no longer squashed (file names hidden); a tall Tools menu stays inside the panel and scrolls; on phone-width English screens the first-run Agree button is no longer cut
 
 ## v1.1.0 (build 43) · 素材整理与 AI 能力 / Media tools & AI
 
