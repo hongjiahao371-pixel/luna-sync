@@ -66,6 +66,16 @@ class _InlineThreads:
         return _T()
 
 
+class _HeldLock:
+    """一把「已经被别人拿着」的锁：acquire(blocking=False) 永远失败"""
+
+    def acquire(self, blocking=False):
+        return False
+
+    def release(self):
+        pass
+
+
 class _WarnLog:
     """log 的替身：warning 收集起来（keeper 会把每一圈里的异常吞掉、只记一条 warning），其余照旧"""
 
@@ -177,16 +187,15 @@ class CameraFailBackoffTests(unittest.TestCase):
         self.assertEqual(self.lists, 10, '第一次 + 30/60/120/240/480/600/600/600 秒后的重试')   # 修复前：300 次
         self.assertTrue(self.wa.cam_fail_active())
 
-    def test_the_same_failure_is_logged_once_every_five_minutes_not_every_round(self):
+    def test_the_same_failure_is_logged_at_most_once_every_half_hour(self):
         self.tick(300)                                   # 一小时 = 10 次尝试；修复前：900 行
         log = self.log()
         listed = [m for m in log if m.startswith('列文件失败:')]
-        self.assertGreaterEqual(len(listed), 3)
-        self.assertLessEqual(len(listed), 1 + 3600 // self.wa.CAM_FAIL_LOG_SECS)
-        self.assertEqual(len(log), len(listed) * 3, '每一轮记录都是「触发 / 列文件失败 / 未开始」三行在一起：%s' % log[:6])
+        self.assertEqual(len(listed), 2, '一小时里记两轮：开头一轮，30 分钟后的第一次重试再一轮（之后 30 分钟内不再记）：%s' % log)
+        self.assertEqual(len(log), 6, '每一轮都是「触发 / 列文件失败 / 未开始」三行在一起：%s' % log)
+        self.assertEqual(log[:3], [REASON_FIRST, '列文件失败:[Errno 61] Connection refused', '自动同步未开始: 扫描相机文件失败'], log)
+        self.assertEqual(log[3], REASON_RETRY, log)
         self.assertEqual(log.count(REASON_FIRST), 1)
-        self.assertEqual(log.count(REASON_RETRY), len(listed) - 1)
-        self.assertTrue(all(m == REASON_RETRY for m in log if m.startswith('检测到 Luna 有响应')), log)
 
     def test_the_camera_is_not_shown_as_connected_while_the_listing_keeps_failing(self):
         self.tick(60)                                    # 12 分钟
@@ -250,7 +259,7 @@ class CameraFailBackoffTests(unittest.TestCase):
         self.assertEqual(len([m for m in self.log() if m.startswith('列文件失败:')]), 1, '新的失败马上记一行')
         self.assertTrue(self.wa.cam_fail_active())
         self.assertFalse(self.connected())
-        for _ in range(6):                                # 接着 4 分钟里：不再重复记
+        for _ in range(40):                               # 接着 28 分钟里：不再重复记
             self.clock.t += 30
             self.wa.auto_sync_once()
             self.tick(1)
@@ -274,6 +283,20 @@ class CameraFailBackoffTests(unittest.TestCase):
         self.tick(3)                                     # 36 秒后又通了：只是抖了一下
         self.reachable = True
         self.assertTrue(self.wa.cam_fail_active(), '端口抖一下不重置退避（否则每抖一次就触发一轮）')
+
+    def test_the_already_running_line_is_throttled_too(self):
+        """退避到点时，后台那一轮和探测那一轮会同时触发，后者拿不到锁时记「自动同步已在运行」。
+        实际日志里这一行 8 小时出现了 29 次（没走节流）；现在跟着同一套节流。"""
+        self.tick(120)                                   # 在退避里；开头那一轮已经记过
+        before = len(self.log())
+        real_lock = self.wa.auto_sync_lk
+        self.wa.auto_sync_lk = _HeldLock()               # 假装后台那一轮正拿着锁
+        try:
+            self.clock.t = self.wa.CAM_FAIL['next_at'] + 1
+            self.tick(1)                                 # 到点了：探测这一路触发，但拿不到锁
+        finally:
+            self.wa.auto_sync_lk = real_lock
+        self.assertEqual(self.log()[before:], [], '离上一轮记录还不到 30 分钟：触发那一行和「已在运行」都不记')
 
     def test_turning_auto_sync_back_on_clears_the_backoff(self):
         self.tick(120)                                   # 退避已经到 10 分钟一档

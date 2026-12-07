@@ -467,10 +467,12 @@ def cam_on():
 # 每一轮往日志里写同样三行，十来分钟就把日志面板刷满，顶栏的相机状态也每 12 秒闪一下
 # （相机出错、或相机 IP 被别的设备占着时就会这样；巡检截图里看到才发现）。
 # 现在：列文件失败后按 CAM_FAIL_BACKOFF 退避，到时间才重试；退避期间端口通也不算「已连接」；
-# 同一种失败 5 分钟内只记一轮日志（一轮里相继出现的几行照常一起记）。手动扫描不受节流，每次都记。
+# 同一种失败：第一次记一轮（一轮里相继出现的几行照常一起记），之后最多 30 分钟提醒一轮。手动扫描不受节流，每次都记。
+# （30 分钟是按实际运行定的：先按 5 分钟上线，巡检实例跑 8 小时仍有约 140 行；而相机状态灯和相机页的提示一直在说明「相机不可达」，
+#   日志没必要这么频繁地重复。实际日志：以前每 12 秒 3 行 → 退避后每 10 分钟一轮）
 CAM_FAIL = {'n': 0, 'next_at': 0.0, 'logged_at': 0.0, 'round_at': 0.0, 'down_since': 0.0}
 CAM_FAIL_BACKOFF = (30, 60, 120, 240, 480, 600)
-CAM_FAIL_LOG_SECS = 300
+CAM_FAIL_LOG_SECS = 1800
 CAM_FAIL_ROUND_SECS = 6
 CAM_FAIL_GONE_SECS = 120      # 端口连续这么久不通（相机关机或重启过）→ 再出现时立刻检查，不等退避
 
@@ -494,7 +496,7 @@ def cam_fail_note():
         CAM_FAIL['next_at'] = time.time() + delay
 
 def cam_fail_log(message):
-    """自动检查那一轮里的日志行：同一种失败 5 分钟内只记一轮（6 秒内相继出现的几行算同一轮）。"""
+    """自动检查那一轮里的日志行：同一种失败 30 分钟内只记一轮（6 秒内相继出现的几行算同一轮）。"""
     now = time.time()
     with lk:
         if now - CAM_FAIL['round_at'] > CAM_FAIL_ROUND_SECS:
@@ -891,7 +893,8 @@ def auto_sync_once(manual=False):
         return 0
     if not auto_sync_lk.acquire(blocking=False):
         if manual:
-            addlog('自动同步已在运行')
+            # 退避到点时后台那一轮刚好也在检查（两边同时触发）：这一行也走节流，否则每一轮重试都会重复出现
+            (cam_fail_log if cam_fail_active() else addlog)('自动同步已在运行')
         return 0
     try:
         with lk:
