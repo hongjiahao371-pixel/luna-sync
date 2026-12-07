@@ -25,7 +25,9 @@ body{margin:0;min-height:100vh;background:linear-gradient(180deg,#f7f9fa,#eef1f4
 .viewer{display:none;position:fixed;inset:0;background:rgba(10,16,24,.92);z-index:9;padding:20px;align-items:center;justify-content:center;flex-direction:column}
 .viewer.open{display:flex}
 .viewer img{max-width:96vw;max-height:82vh;border-radius:8px}
-.viewer .nav{margin-top:12px;display:flex;gap:10px;align-items:center;color:#e8eef4;font-size:13px}
+.viewer .nav{margin-top:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:10px;align-items:center;color:#e8eef4;font-size:13px}  /* 手机宽度下放不下一行：整组换行，不把「关
+闭」这样的字拆开（2026-12-07） */
+.viewer .nav button,.viewer .nav a,.viewer .nav span{white-space:nowrap}
 .viewer .nav button{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.3);color:#fff;border-radius:8px;padding:8px 14px;cursor:pointer;font:inherit}
 .viewer .nav a{color:#fff;text-decoration:none;background:#263140;border-radius:8px;padding:8px 14px}
 </style>

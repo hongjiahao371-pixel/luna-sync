@@ -22,7 +22,7 @@ button{width:100%;margin-top:16px;padding:10px;border:0;border-radius:8px;backgr
 button:hover{background:#313e4e}
 button:disabled{opacity:.45;cursor:not-allowed}
 .err{display:none;margin-top:12px;color:var(--danger);font-size:12.5px;background:rgba(196,68,60,.08);border:1px solid rgba(196,68,60,.22);border-radius:8px;padding:8px 10px}
-.lang{position:fixed;top:16px;right:18px;background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.9);border-radius:999px;padding:6px 13px;font:inherit;font-weight:500;color:#5a6a7a;cursor:pointer;width:auto;margin:0;box-shadow:0 2px 8px -2px rgba(31,44,67,.12);backdrop-filter:blur(8px)}
+.lang{position:fixed;top:16px;right:18px;z-index:10;background:rgba(255,255,255,.6);border:1px solid rgba(255,255,255,.9);border-radius:999px;padding:6px 13px;font:inherit;font-weight:500;color:#5a6a7a;cursor:pointer;width:auto;margin:0;box-shadow:0 2px 8px -2px rgba(31,44,67,.12);backdrop-filter:blur(8px)}
 .legal{margin:14px 0 0;text-align:center;font-size:12px;color:var(--muted)}
 .legal a{color:#3c4a5c;font-weight:500}
 .legal a:hover{color:#1a2430}
@@ -30,11 +30,18 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .consent-list li+li{margin-top:7px}
 .ccheck{display:flex;align-items:flex-start;gap:9px;padding:12px 0 0;color:var(--text2);cursor:pointer;font-size:13px}
 .ccheck input{width:16px;height:16px;margin:2px 0 0;flex:none;accent-color:#263140}
-.c-actions{display:flex;gap:10px;margin-top:14px}
-.c-actions button{flex:1;margin-top:0;height:40px}
+/* 两个按钮放不下一行时各占一行：手机宽度的英文界面里「Agree and continue」比半个面板还宽，以前会被挤成两行、
+   第二行被按钮的 40px 高度裁掉（2026-12-07 首次使用流程巡检，亲眼看截图才发现——自动检查当时还没查这一类） */
+.c-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.c-actions button{flex:1 0 auto;margin-top:0;height:40px;white-space:nowrap}
 .c-decline{background:rgba(255,255,255,.7);color:var(--text2);border:1px solid var(--line);box-shadow:0 2px 8px -2px rgba(31,44,67,.1)}
 .c-decline:hover{background:rgba(196,68,60,.08);border-color:rgba(196,68,60,.35);color:var(--danger)}
-.c-note{display:block;margin-top:10px;text-align:center;color:var(--muted);font-size:12px}
+ /* 手机宽度：授权面板内容一长，居中的卡片就会盖住右上角的语言按钮，按钮点不到（2026-12-07 首次使用流程巡检）。
+   按钮本身提到最上层（上面的 z-index），页面顶部再给它留出位置 */
+@media (max-width:600px){
+  body{padding:64px 0 24px}
+  .card{max-height:calc(100vh - 96px)}
+}
 </style>
 </head>
 <body>
