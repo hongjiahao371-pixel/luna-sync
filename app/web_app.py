@@ -12,6 +12,7 @@ import luna_client
 from concat_engine import ConcatEngine, detect_engine, run_concat_job
 from luna_client import LunaClient, file_kind, _timestamp_from_name
 from downloader import download_file
+import font_catalog
 import wifi
 try:
     from PIL import Image, ImageChops, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageStat
@@ -4090,6 +4091,8 @@ EDIT_SESSION = {'engine': None, 'project': '', 'lock': threading.RLock(),
                 'last_used': 0.0, 'error': '', 'rev': 0}
 EDITOR_ROOT = os.path.join(STATE_DIR, 'editor')
 EDITOR_LAST_FILE = os.path.join(EDITOR_ROOT, 'last-project.json')
+# 字体清单：按这台机器上引擎实际能用的字体来列、来检查；引擎内嵌的字体要抠出来存成文件才能画样张
+font_catalog.configure(engine_binary=_concat_engine_binary() or '', cache_dir=EDITOR_ROOT, install=True)
 EDIT_VIDEO_EXTS = ('.mp4', '.mov', '.m4v')
 EDIT_IMAGE_EXTS = ('.jpg', '.jpeg', '.png')
 EDIT_AUDIO_EXTS = ('.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg')
@@ -4102,7 +4105,11 @@ class EngineRefused(RuntimeError):
 
 def _eng(eng, name, args=None, timeout=120):
     """调一个 MCP 工具；引擎标了 isError 就抛 EngineRefused，绝不当作成功。"""
-    r = eng.tool(name, args or {}, timeout)
+    args = args or {}
+    if name in font_catalog.FONT_TOOLS:
+        # 文字样式里的字体名换成这台机器上实际有的（引擎不认的名字不报错，直接拿它最先登记的字面来画）
+        args = font_catalog.fix_args(name, args)
+    r = eng.tool(name, args, timeout)
     text = (r.get('text') or '').strip()
     if r.get('isError') or (r.get('json') is None and text.startswith('invalid arguments')):
         raise EngineRefused(re.sub(r'\s*\(code:\s*\w+\)\s*$', '', text)[:200] or name)
@@ -4163,6 +4170,8 @@ def _edit_engine():
     proj = EDIT_SESSION.get('project') or ''
     if proj and os.path.isdir(proj):
         eng.tool('project_open', {'path': proj}, 120)
+        # 重新打开之后要查一遍文字用的字体在不在（见 _edit_view：等读到工程文档时顺手做，不多问引擎一次）
+        EDIT_SESSION['font_fix'] = True
     return eng, EDIT_SESSION['project']
 
 
@@ -4184,6 +4193,27 @@ def _edit_tl(doc):
 
 def _edit_clips(doc):
     return list(_edit_tl(doc).get('clips') or [])
+
+
+def _edit_font_shown(raw):
+    """文字片段存的字体名，面板里该显示成哪个。两处不能照存的显示：
+    · 选「默认」加的标题，引擎会把它默认字体的名字存进工程（0.2.9 起是 Hanken Grotesk）——显示成「默认」，
+      不然下拉里成了「Hanken Grotesk（英文）」、中文标题还挂着一条「只有英文和数字」的黄字；
+    · 引擎停用的名字（Helvetica Neue、Synonym）它画成内嵌的 Hanken Grotesk——就显示 Hanken Grotesk。
+    清单没建起来时只认 ENGINE_DEFAULT——那是引擎自己的名字，不用清单也认得"""
+    text = str(raw or '').strip().strip('"\'')
+    if not text:
+        return raw if raw in ('', None) else ''
+    try:
+        cat = font_catalog.get()
+        if cat.is_default(raw):
+            return ''
+        if cat.is_retired(raw) and font_catalog.ENGINE_DEFAULT in cat.families:
+            return font_catalog.ENGINE_DEFAULT
+    except Exception:
+        if text == font_catalog.ENGINE_DEFAULT:
+            return ''
+    return raw
 
 
 def _edit_clip(doc, clip_id):
@@ -4221,6 +4251,8 @@ _CLIP_KEYS = ('id', 'kind', 'name', 'start', 'duration', 'sourceStart', 'trackId
 def _edit_view(eng, proj, created=None, doc=None, scan=False):
     """给前端的一份完整状态：片段带全部属性，外加 fps/画幅/轨道/撤销重做可用性。"""
     doc = doc if doc is not None else _edit_doc(eng, proj)
+    if EDIT_SESSION.pop('font_fix', False):
+        _edit_fonts_repair(eng, proj, doc)
     p = doc.get('project') or {}
     settings = doc.get('settings') or {}
     tl = _edit_tl(doc)
@@ -4231,6 +4263,10 @@ def _edit_view(eng, proj, created=None, doc=None, scan=False):
         v['track'] = c.get('trackId') or ''
         if v.get('text') is None:
             v.pop('text', None)
+        else:
+            raw = (v['text'] or {}).get('fontFamily')
+            if _edit_font_shown(raw) != raw:
+                v['text'] = dict(v['text'], fontFamily=_edit_font_shown(raw))
         clips.append(v)
         duration = max(duration, float(c.get('start') or 0) + float(c.get('duration') or 0))
     media = []
@@ -4744,6 +4780,48 @@ def _edit_exec(eng, proj, command, doc=None):
     if final.get('op') in EDIT_CREATING_OPS and not created:
         raise EngineRefused('操作未生效')
     return created
+
+
+def _edit_fonts_repair(eng, proj, doc=None):
+    """工程里的文字片段存着一个这台机器上没有的字体名（楷体、微软雅黑、别的电脑上装的字体……）时，换成对应的可用字体。
+
+    引擎遇到不认识的名字不报错，直接拿它最先登记的字面来画，老工程里的标题就这样一直是错的。只动对不上字体的那几处；
+    返回 [{from: 原来的名字, to: 换成的字体}]，界面据此提示一句。出任何错都不影响打开工程。
+    doc 是已经读到的工程文档（修过的片段会同步改进这份文档，调用方接着拿它生成界面状态），不给就自己读一份。
+    """
+    try:
+        cat = font_catalog.get()
+        if not cat.ready:
+            return []
+        doc = doc if doc is not None else _edit_doc(eng, proj)
+        fixes = []
+        for c in _edit_clips(doc):
+            t = c.get('text')
+            raw = str(t.get('fontFamily') or '').strip() if isinstance(t, dict) else ''
+            if not raw:
+                continue
+            fam, status = cat.resolve(raw)
+            if status in ('ok', 'default'):
+                continue
+            if not fam:
+                target = cat.default_family()       # 什么都不像：交回引擎的默认字体
+                if target is None:
+                    continue
+                fam = target.family
+            # patch.text 是整体替换：带着这个片段原有的全部文字样式，只换字体名
+            fixes.append(({'op': 'updateClip', 'clipId': c.get('id'), 'patch': {'text': dict(t, fontFamily=fam)}},
+                          {'from': raw, 'to': cat.families[fam].label}))
+            t['fontFamily'] = fam
+        for i in range(0, len(fixes), 200):
+            cmds = [f[0] for f in fixes[i: i + 200]]
+            _eng(eng, 'edit_apply', {'path': proj, 'command': {
+                'op': 'batch', 'commands': cmds} if len(cmds) > 1 else cmds[0]}, 300)
+        if fixes:
+            log.info('editor fonts: %d text clips remapped in %s' % (len(fixes), os.path.basename(proj)))
+        return [f[1] for f in fixes]
+    except Exception as e:
+        log.warning('editor fonts repair: ' + str(e)[:160])
+        return []
 
 
 def _edit_save(eng, proj):
@@ -5860,6 +5938,57 @@ def api_editor_effects():
             return jsonify({'ok': True, 'effects': _eng(eng, 'effects_list', {}, 120).get('json') or []})
 
 
+@app.route('/api/editor/fonts')
+def api_editor_fonts():
+    """这台机器上剪辑引擎实际能用的字体：界面里的字体下拉按它来列。"""
+    try:
+        cat = font_catalog.get()
+        return jsonify(dict({'ok': True, 'ready': cat.ready}, **cat.api_list()))
+    except Exception as e:
+        log.warning('fonts: ' + str(e)[:160])
+        return jsonify({'ok': False, 'error': str(e)[:120]}), 500
+
+
+def _font_style_args():
+    """字体接口共用的两个参数：字重（整数）和是不是斜体。缺的字由哪个字体来画和这两个有关"""
+    try:
+        weight = int(float(request.args.get('weight', '400')[:6]))
+    except ValueError:
+        weight = 400
+    return weight, str(request.args.get('italic', '')).lower() in ('1', 'true', 'yes')
+
+
+@app.route('/api/editor/fonts/check')
+def api_editor_fonts_check():
+    """这个字体名实际对应哪个字体、这段文字里有哪些字它画不了（会由哪个字体来画）。"""
+    try:
+        cat = font_catalog.get()
+        weight, italic = _font_style_args()
+        out = cat.check(request.args.get('family', '')[:200], (request.args.get('text') or '')[:4000], weight, italic)
+        return jsonify(dict({'ok': True, 'ready': cat.ready}, **out))
+    except Exception as e:
+        log.warning('fonts check: ' + str(e)[:160])
+        return jsonify({'ok': False, 'error': str(e)[:120]}), 500
+
+
+@app.route('/api/editor/fonts/sample')
+def api_editor_fonts_sample():
+    """样张：所选字体把这段文字画出来的样子（透明底 PNG，2 倍大小）。文字里字体没有的字照引擎的规矩退到兜底字体。"""
+    raw = request.args.get('family', '')[:200]
+    text = (request.args.get('text') or '')[:200]
+    try:
+        weight, italic = _font_style_args()
+        png = font_catalog.get().render_sample(raw, weight, text, px=80, italic=italic)
+    except Exception as e:
+        log.warning('fonts sample: ' + str(e)[:160])
+        png = None
+    if png is None:
+        return jsonify({'ok': False, 'error': 'no_glyph'}), 404
+    resp = Response(png, mimetype='image/png')
+    resp.headers['Cache-Control'] = 'private, max-age=86400'
+    return resp
+
+
 @app.route('/api/editor/captions', methods=['POST'])
 def api_editor_captions():
     """手工放一组字幕（时间轴上的 start/end 秒 + text）。"""
@@ -6161,7 +6290,9 @@ def api_editor_session():
                             raise
                         EDIT_SESSION['engine'] = eng
                         EDIT_SESSION['project'] = _edit_last_get()
-                        out.update(_edit_view(eng, EDIT_SESSION['project'], scan=True))
+                        doc = _edit_doc(eng, EDIT_SESSION['project'])
+                        out['font_fixes'] = _edit_fonts_repair(eng, EDIT_SESSION['project'], doc)
+                        out.update(_edit_view(eng, EDIT_SESSION['project'], doc=doc, scan=True))
                         # 恢复出来的也是有效会话：前端靠 has_session 决定是接着用还是新建项目
                         out['has_session'] = True
                         out['recovered'] = True
@@ -6207,6 +6338,7 @@ def api_editor_session():
                 if not os.path.isfile(os.path.join(proj, 'concat.json')):
                     return jsonify({'ok': False, 'error': 'project_not_found'}), 404
             _edit_switch(EDIT_SESSION['engine'], action, name)
+            fixes = _edit_fonts_repair(EDIT_SESSION['engine'], EDIT_SESSION['project'])
             _edit_save(EDIT_SESSION['engine'], EDIT_SESSION['project'])
         except EngineRefused as e:
             return jsonify({'ok': False, 'error': '引擎拒绝：' + str(e)[:200]}), 400
@@ -6215,6 +6347,7 @@ def api_editor_session():
             return jsonify({'ok': False, 'error': str(e)[:160]}), 500
         out = _edit_view(EDIT_SESSION['engine'], EDIT_SESSION['project'], scan=True)
         out['projects'] = _edit_projects_list()
+        out['font_fixes'] = fixes
         return jsonify(out)
 
 
@@ -6994,6 +7127,7 @@ def start_workers():
     threading.Thread(target=dl_worker, daemon=True).start()
     threading.Thread(target=auto_sync_worker, daemon=True).start()
     threading.Thread(target=_daily_best_worker, daemon=True).start()
+    font_catalog.start_background()      # 字体清单约半秒建好，先在后台备着
     # 商店版不管理 Wi-Fi：日志面板是给用户看的，「后端: none、网卡未检测到」像出了故障，换成一句指路
     if STORE_WIFI_LOCKED:
         addlog('Luna Sync 启动；相机 Wi-Fi 请在系统的 Wi-Fi 设置里连接')

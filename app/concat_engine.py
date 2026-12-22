@@ -18,6 +18,8 @@ import subprocess
 import threading
 import time
 
+import font_catalog
+
 log = logging.getLogger('luna.concat')
 
 ENGINE_CANDIDATES = [
@@ -57,6 +59,9 @@ class ConcatEngine:
             # nice(1) 直接 exec 成引擎进程，pid 不变。给预览引擎用：解码原片时它会把 CPU 吃满，
             # 不降优先级的话，同一颗 CPU 上的编辑命令会被拖慢
             cmd = ['nice', '-n', str(int(nice))] + cmd
+        # 引擎只在启动时扫一遍字体：先把排在最前面的思源黑体简体中文字面备好（镜像构建时取过，这里是给热补丁升级
+        # 上来的镜像补；取不出来不影响启动，只是字体缺的字借到的是日文写法）
+        font_catalog.install_first()
         self.p = subprocess.Popen(cmd,
                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=err, env=env)

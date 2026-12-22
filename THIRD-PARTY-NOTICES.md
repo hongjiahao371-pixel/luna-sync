@@ -25,6 +25,23 @@ files distributed under their own licenses; see each project page for the full l
 | tokenizers | 0.22.2 | 分词（配合 faster-whisper）/ tokenization | Apache-2.0 | https://github.com/huggingface/tokenizers |
 | Vulkan Loader、Mesa（lavapipe）/ Vulkan Loader, Mesa (lavapipe) | Ubuntu 24.04 软件包 / packages | 渲染引擎的无显卡软渲染 / software rendering for the engine when no GPU is present | Apache-2.0、MIT | http://archive.ubuntu.com/ubuntu |
 
+### 字体 / Fonts
+
+剪辑工作台的标题和字幕用到下列开源字体。授权原文随镜像分发，在镜像的 `/usr/share/doc/luna-sync-fonts/`
+（仓库 `fonts/LICENSES/`）；字体文件保持上游原样。
+
+The titles and captions of the Edit Studio use the open-source fonts below. License texts ship inside the image
+at `/usr/share/doc/luna-sync-fonts/` (`fonts/LICENSES/` in the repository); the font files are unmodified upstream releases.
+
+| 字体 / Font | 版本 / 来源 | 用途 / Purpose | 许可证 / License | 来源 / Source |
+| --- | --- | --- | --- | --- |
+| 霞鹜文楷 / LXGW WenKai | v1.530 | 楷体 / Kai-style text | SIL OFL 1.1 | https://github.com/lxgw/LxgwWenKai |
+| 得意黑 / Smiley Sans | v2.0.1 | 标题字 / display face | SIL OFL 1.1 | https://github.com/atelier-anchor/smiley-sans |
+| 马善政毛笔楷书 / Ma Shan Zheng · 站酷庆科黄油体 / ZCOOL QingKe HuangYou · 站酷快乐体 / ZCOOL KuaiLe · 站酷小薇体 / ZCOOL XiaoWei · 钟齐志莽行书 / Zhi Mang Xing · 有字库龙藏体 / Long Cang | Google Fonts 发行版 / Google Fonts release | 花字体 / decorative faces | SIL OFL 1.1 | https://fonts.google.com |
+| Noto 彩色表情 / Noto Color Emoji | 2.051（Debian 软件包 `fonts-noto-color-emoji` / Debian package） | 表情符号 / color emoji | SIL OFL 1.1 | https://github.com/googlefonts/noto-emoji |
+| 思源黑体简体中文字面，常规、粗体 / Noto Sans CJK SC, Regular and Bold faces | Ubuntu 24.04 软件包 `fonts-noto-cjk` | 所选字体里没有的字由它来画。两张字面是从软件包的集合文件里原样取出来的，内容没有改动 / lends the glyphs a selected font lacks; the two faces are extracted unchanged from the collection file in the package | SIL OFL 1.1 | https://github.com/notofonts/noto-cjk |
+| Concat 内嵌的字体 / fonts embedded in Concat（Hanken Grotesk、Inter、Montserrat 等 / etc.） | 随上游发行包 / as shipped upstream | 引擎的默认字体和英文花字体 / the engine's default and display faces | SIL OFL 1.1；Permanent Marker、Kosugi Maru 为 Apache-2.0 / Permanent Marker and Kosugi Maru are Apache-2.0 | https://github.com/jub0t/concat |
+
 其余 Python 依赖与 Ubuntu 基础镜像中的系统程序同样按各自许可证分发，清单可在镜像内用
 `pip list` 与 `dpkg -l` 查看。
 
