@@ -255,7 +255,12 @@ td.muted{color:var(--muted);font-size:12.5px}
 .cc-exportopts select{background:#1e1e28;color:#c9c9ce;border:1px solid #2b2b36;border-radius:7px;padding:5px 6px;font-size:11px}
 .cc-purple{background:#7c5cff;color:#fff;border:none;border-radius:8px;padding:7px 16px;font-weight:600;cursor:pointer;font-size:12px;display:inline-flex;align-items:center;justify-content:center;line-height:1;white-space:nowrap}
 .cc-purple:disabled{opacity:.4;cursor:default}
-.cc-main{display:flex;gap:10px;padding:10px;flex:1;min-height:0;position:relative}
+/* 中部（预览 + 属性面板）有一个不重叠的最小高度：预览区的最小高度（150）加上它上下的几行（元信息、播放条、导出进度、内边距，共 84）。
+   以前是 min-height:0——窗口不够高时它被继续压扁，预览底下的播放按钮（⏮ ◀ ▶）被挤到时间轴工具栏下面点不到
+   （2026-12-20 发现：1366×768 的笔记本上浏览器视口只有 616～650 高，中文 620 以下、英文 660 以下都会这样；多一条轨道时更早出现）。
+   现在中部和时间轴都不压矮：视口装不下整个工作台时，工作区里滚动（#editWrap 的最小高度见下面三条媒体查询）；
+   edMainMin() 会按实际内容把这些值重新量一遍 */
+.cc-main{display:flex;gap:10px;padding:10px;flex:1;min-height:254px;position:relative}
 .cc-rail{width:44px;flex-shrink:0;background:#141419;border-radius:10px;padding:6px 4px;display:flex;flex-direction:column;gap:4px;align-items:center}
 .cc-rail button{width:34px;height:34px;border:none;border-radius:8px;background:transparent;color:#a1a1a6;font-size:14px;cursor:pointer}
 .cc-rail button:hover{background:#1e1e28;color:#c9c9ce}
@@ -272,7 +277,7 @@ td.muted{color:var(--muted);font-size:12.5px}
 .pool-card img{width:100%;height:62px;object-fit:cover;display:block;background:#1c1c26}
 .pool-card .nm{display:block;padding:4px 6px;font-size:10px;color:#c9c9ce;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:ui-monospace,Menlo,monospace}
 .pool-card .add{position:absolute;top:5px;right:5px;width:20px;height:20px;border-radius:999px;background:rgba(20,20,26,.75);color:#fff;font-size:13px;display:grid;place-items:center;line-height:1}
-.pool-card .inbin{position:absolute;left:5px;top:5px;background:#173a26;color:#57d98a;font-size:9px;padding:1px 5px;border-radius:4px}
+.pool-card .inbin{position:absolute;left:5px;top:5px;max-width:calc(100% - 10px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#173a26;color:#57d98a;font-size:9px;padding:1px 5px;border-radius:4px}   /* 角标不许超出卡片：手机宽度下卡片只有 54 像素宽，英文的「Imported」比卡片宽，右边被裁掉 2 像素（2026-12-20）；真放不下时用省略号 */
 .pool-card .pickmark{position:absolute;top:6px;right:6px;width:20px;height:20px;border-radius:50%;background:#221f33;color:#c9c2ff;display:flex;align-items:center;justify-content:center;font-size:12px}
 .pool-card.picked{outline:2px solid #7c5cff}
 .pool-card.picked .pickmark{background:#7c5cff;color:#fff}
@@ -320,13 +325,20 @@ td.muted{color:var(--muted);font-size:12.5px}
 .cc-tc .total{color:#6e6e73}
 .cc-mini{background:#1e1e28;color:#c9c9ce;border:1px solid #2b2b36;border-radius:6px;padding:4px 9px;font-size:11px;cursor:pointer;display:none}
 .cc-progbar{height:10px;background:#101018;border-radius:5px;overflow:hidden;border:1px solid #2b2b36}
+.cc-pmeta,.cc-transport,.cc-progbar{flex:none}   /* 预览列里除了预览区（有最小高度）这几行都不收缩：空间不够时让工作台的最小高度跟着长（edMainMin 按内容量），
+   而不是把导出进度条压成 2 像素高 */
 .cc-progbar i{display:block;height:100%;background:#7c5cff;width:0;transition:width .8s}
-.cc-insp{width:300px;flex-shrink:0;background:#17171f;border-radius:10px;padding:8px 8px 0;overflow:auto;display:flex;flex-direction:column;gap:6px;scrollbar-width:thin;scrollbar-color:#3a3a44 transparent}
+.cc-insp{width:312px;flex-shrink:0;background:#17171f;border-radius:10px;padding:8px 8px 0;overflow:auto;   /* 312：排版面板最长的两行（颜色 对齐 垂直位置 / 描边色 描边宽 阴影 底色条）各要 291～293 才不折行 */display:flex;flex-direction:column;gap:6px;scrollbar-width:thin;scrollbar-color:#3a3a44 transparent}
 .cc-insp::-webkit-scrollbar{width:8px}
 .cc-insp::-webkit-scrollbar-thumb{background:#3a3a44;border-radius:4px}
-.cc-itabs{display:flex;gap:2px;border-bottom:1px solid #ffffff1a;padding-bottom:6px;flex:none}
-.cc-itabs button{flex:1;background:transparent;color:#a1a1a6;border:none;border-radius:5px;padding:5px;cursor:pointer;font-size:12px}
+.cc-itabs{display:flex;gap:2px;border-bottom:1px solid #ffffff1a;padding-bottom:4px;flex:none}
+.cc-itabs button{flex:1;background:transparent;color:#a1a1a6;border:none;border-radius:5px;padding:4px;cursor:pointer;font-size:12px}
 .cc-itabs button.on{background:#2b2b2e;color:#f5f5f7}
+/* 980px 以下属性面板是浮层，打开之后正好盖住传输条上那个「属性」开关（它是唯一能关面板的控件）：页签行右端放一个关闭按钮，
+   只在浮层形态下显示。点它不走页签切换（没有 data-it） */
+.cc-itabs .cc-insp-close{display:none;flex:none;width:24px;height:24px;align-self:center;margin-left:auto;padding:0;font-size:13px;line-height:1}
+@media (max-width:980px){.cc-itabs .cc-insp-close{display:inline-flex;align-items:center;justify-content:center}}   /* 要写在「默认隐藏」的后面：选择器一样，后写的说了算 */
+.cc-itabs .cc-insp-close:hover{background:#2b2b2e;color:#f5f5f7}
 .cc-ip{display:flex;flex-direction:column;gap:6px}
 .cc-frow{display:flex;gap:6px;align-items:center;font-size:11px;color:#a1a1a6;flex-wrap:wrap;row-gap:6px}
 .cc-frow label{min-width:38px;flex-shrink:0;white-space:nowrap}
@@ -334,6 +346,24 @@ td.muted{color:var(--muted);font-size:12.5px}
 .cc-frow input[type=number]{flex:0 0 56px;width:56px;min-width:56px;text-align:center}
 .cc-frow input[type=color]{padding:1px;height:26px;width:36px;flex:0 0 36px}
 .cc-frow select{flex:0 1 auto;min-width:64px}
+#edFontFamily{flex:1 1 150px;min-width:0;text-overflow:ellipsis}   /* 字体名较长，占满这一组剩下的宽度 */
+/* 排版面板要在矮窗口（1366×768、1280×800，面板只有 302～352 高）下整块放得下——放不下的话「颜色」「描边」这几行压在吸底的
+   「应用排版」下面，要滚动才点得到（2026-12-13 多分辨率巡检查出，当时内容 434 高）。做了四件事：控件收到 28 高、行距 4；
+   「斜体」并到字体行；「垂直位置」并到「颜色 / 对齐」行、「底色条」并到描边行（八行减到六行）；文字框一行高、内容多了再长 */
+#edTypoCol{gap:4px}
+#edTypoCol .cc-frow{row-gap:4px}
+#edTypoCol .cc-frow label{min-width:30px}
+#edTypoCol .cc-frow input[type=number]{flex-basis:52px;width:52px;min-width:52px}   /* 英文标签长，56 宽的话描边那行放不下 */
+#edTypoCol .cc-frow input:not([type=checkbox]):not([type=color]),#edTypoCol .cc-frow select{height:28px}
+#edTypoCol .cc-pair.grow{flex-basis:0}   /* 字体下拉框按剩下的宽度伸缩（不按最长的那个选项撑宽），不然「斜体」被挤到下一行 */
+#edTypoCol .cc-apply{border-top-width:8px;padding:4px;margin-top:0}
+#edTypoCol .cc-end{flex-basis:4px;height:4px}
+#edTextContent{resize:none;overflow-y:auto;flex:1 1 100%}   /* 一行高，内容多了自己长高（见 edTextAutosize） */
+.cc-fontsample{background:#101018;border:1px solid #2b2b36;border-radius:6px;min-height:30px;display:flex;align-items:center;overflow:hidden;padding:1px 6px}
+.cc-fontsample img{display:block;max-width:100%;height:26px;object-fit:contain;object-position:left center}
+.cc-fontsample:empty,.cc-fontnote:empty{display:none}
+.cc-fontnote{color:#6e6e73;font-size:11px;line-height:1.4;padding:0 2px;overflow-wrap:anywhere}   /* 中文哪里都能断，英文按单词断（break-all 会把 they are 断成 they a|re） */
+.cc-fontnote.warn{color:#e0a640}
 .cc-frow textarea{resize:vertical}
 .cc-frow button{background:#1e1e28;color:#c9c9ce;border:1px solid #2b2b36;border-radius:6px;padding:4px 9px;font-size:11px;cursor:pointer}
 .cc-chk{display:flex;gap:4px;align-items:center;flex-shrink:0;white-space:nowrap;cursor:pointer}
@@ -359,23 +389,27 @@ td.muted{color:var(--muted);font-size:12.5px}
 .cc-airow button{flex:1;background:#1e1e28;color:#c9c9ce;border:1px solid #2b2b36;border-radius:7px;padding:6px;font-size:11px;cursor:pointer;line-height:1.3}
 .cc-airow button.on{background:#221f33;color:#c9c2ff;border-color:#7c5cff}
 .cc-apply{background:#7c5cff;color:#fff;border:none;border-top:14px solid #17171f;border-radius:8px;padding:8px;font-weight:600;cursor:pointer;font-size:12px;position:sticky;bottom:0;margin-top:4px}
-.cc-apply:disabled{background:#2c2838;color:#8f89a6;cursor:default;box-shadow:none;opacity:1}   /* 全局 button:disabled 是半透明的，吸底按钮透出底下的字段 */
+.cc-apply:disabled{background:#2c2838;color:#8f89a6;cursor:default;box-shadow:none;opacity:1}
+/* 面板比内容矮（矮窗口下的排版面板、长效果链）时，「应用」按钮吸在底边、盖住下面的字段，而按钮上沿是一条和面板同色的实线，
+   看不出下面还有东西。下面还有没滚到的内容时（edInspMore() 给面板加 cc-more），按钮上方压一层阴影 */
+.cc-insp.cc-more .cc-apply{box-shadow:0 -14px 16px -12px rgba(0,0,0,.85)}   /* 全局 button:disabled 是半透明的，吸底按钮透出底下的字段 */
 .cc-fxchain{display:flex;flex-direction:column;gap:4px}
 .fxchain-item{background:#101018;border:1px solid #2b2b36;border-radius:6px;padding:5px 6px;font-size:10.5px;color:#c9c9ce}
 .fxchain-item .cc-frow{margin-top:4px}
 .fxchain-item .cc-frow label{min-width:0;flex:1 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fxchain-item .fxdel{margin-left:auto;height:auto;min-height:0;background:transparent;border:none;border-radius:4px;box-shadow:none;color:#ff6b6b;cursor:pointer;font-size:12px;padding:0 2px;line-height:1}
 .fxchain-item.pending{opacity:.45;pointer-events:none}
-.cc-tl{background:#0e0e10;border-top:1px solid #ffffff1a;padding:6px 10px 8px;display:flex;flex-direction:column;min-height:0}
-.cc-tltop{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.cc-tl{background:#0e0e10;border-top:1px solid #ffffff1a;padding:6px 10px 8px;display:flex;flex-direction:column;min-height:0}   /* 高度 = 它的内容（工具栏 + 轨道区）。窗口不够高时不压它：装不下就整个工作区滚动（#editWrap 的最小高度） */
+.cc-tltop{display:flex;gap:6px;align-items:center;flex-wrap:wrap;flex:none}
 .cc-tltop button{background:#1e1e28;color:#c9c9ce;border:1px solid #2b2b36;border-radius:6px;padding:4px 10px;font-size:11px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;line-height:1.3;white-space:nowrap}
 .cc-tltop button:hover:not(:disabled){background:#26262f;color:#fff}
 .cc-tltop button:disabled{opacity:.4;cursor:default}
 .cc-sum{color:#8a8a92;font-size:11px;margin-left:auto;font-variant-numeric:tabular-nums}
 .cc-zoom{display:inline-flex;gap:2px;align-items:center}
 .cc-zoom button{background:#1e1e28;color:#c9c9ce;border:1px solid #2b2b36;border-radius:6px;padding:3px 8px;font-size:11px;cursor:pointer;line-height:1.3}
-.cc-scroll{overflow-x:auto;overflow-y:hidden;margin-top:6px;scrollbar-width:thin;scrollbar-color:#3a3a44 transparent}
-.cc-scroll::-webkit-scrollbar{height:8px}
+.cc-scroll{overflow:auto;margin-top:6px;scrollbar-width:thin;scrollbar-color:#3a3a44 transparent;flex:1 1 auto;min-height:0}   /* 高度 = 轨道区的内容（标尺 + 全部轨道），横向滚动。以前没写 flex（可收缩）且 overflow-y:hidden：
+   窗口不够高时轨道区被压矮，露不出来的部分直接裁掉 */
+.cc-scroll::-webkit-scrollbar{width:8px;height:8px}
 .cc-scroll::-webkit-scrollbar-thumb{background:#3a3a44;border-radius:4px}
 .cc-track{position:relative;min-width:100%}
 .cc-row{display:flex;align-items:stretch}
@@ -411,12 +445,75 @@ td.muted{color:var(--muted);font-size:12.5px}
 @media (max-width:1280px){
   #editWrap.cc{--gutter:78px}
   .cc-bin{width:198px}
-  .cc-insp{width:262px}
   .cc-exportopts #edCrf{display:none}
 }
+@media (max-height:800px){
+  /* 矮窗口（1366×768 这类）把高度让给上面的预览和属性面板：排版面板带着缺字提示要 320 高，而 768 高的窗口里
+     （英文顶栏折成两行时）中部只有 293。做法是收容器留白 + 时间轴轨道矮一点，控件本身不再挤：
+       工具栏 / 中部 / 时间轴的上下内边距各省几像素（约 20）；轨道 46 → 34（三条轨道省 36）。
+     34 是片段块高 28：片段名上提到 12 起（一行 16）刚好放下；空轨道的提示两行加内边距原来要 45 高，换成小一号字、少留边 */
+  .cc-top{padding-top:5px;padding-bottom:5px}
+  .cc-main{padding-top:6px;padding-bottom:6px;min-height:240px}   /* 240 = 预览最小高度 150 + 上下各行 78 + 内边距 12（见 .cc-main） */
+  .cc-tl{padding-top:4px;padding-bottom:6px}
+  .cc-lane{height:34px}
+  .cblock .nm{top:12px}
+  .cc-lane .cc-empty{padding:2px;font-size:10px}
+  /* 排版面板里再省十来像素（页签留白、行距 4 → 3、样张 30 → 26）：带缺字提示整块要 312～329 高，
+     这个高度下（英文顶栏折成两行时）中部只有 293～317 */
+  .cc-itabs{padding-bottom:2px}
+  .cc-itabs button{padding-top:3px;padding-bottom:3px}
+  #edTypoCol{gap:3px}
+  #edTypoCol .cc-frow{row-gap:3px}
+  .cc-fontsample{min-height:26px}
+  .cc-fontsample img{height:22px}
+}
+@media (max-height:700px){
+  /* 更矮的视口（1366×768 的笔记本上，浏览器视口实际只有 616～650 高；带书签栏或放大 110%～125% 时更矮）。
+     上一档收完之后工作台还要 480 高（实测：顶部工具栏 45 + 中部 246 + 时间轴 189），加上页面顶栏、页签和底栏：
+     中文要 646、英文（顶栏两行）要 685 才放得下——放不下时工作区要滚动。
+     这里再收一档：预览区最小高度 150 → 120，几处内边距再各收 2～4，工作台降到 437（实测）：中文 603、英文 642 以上不用滚 */
+  .cc-pv{min-height:120px}
+  .cc-main{padding-top:4px;padding-bottom:4px;min-height:202px}
+  .cc-previewcol{padding-top:6px;padding-bottom:6px}
+  .cc-tl{padding-top:3px;padding-bottom:4px}
+  .cc-scroll{margin-top:4px}
+}
+@media (min-width:901px){
+  /* 桌面布局（宽 901 以上）下页面本身不滚动。视口比工作台的最小高度还矮时（预览 + 三条轨道放不全），
+     工作区里出滚动条（#viewEdit 的 overflow 见它的行内样式）——任何窗口高度下按钮都点得到，轨道都是整条的。
+     edMainMin() 会按实际内容改写 min-height；下面三段是它没跑时的保底值，取「不小于」实测值：顶部工具栏 45 + 中部 + 时间轴
+     （1 像素上边框、内边距、工具栏 34、标尺 24、三条轨道、横向滚动条）。
+     在浏览器里量到的脚本值（三条轨道、没有导出进度条）：视口高 900 时 534、760 时 480、690 以下 437。
+     （选择器另起一行写：左花括号后面紧跟井号，在这个模板里是 Jinja 注释的开头，会让整页 500） */
+  #editWrap.cc{min-height:536px}
+  /* 媒体库（「本地已下载」页签）：内容区从上到下是 相册行 + 筛选工具栏（英文折成三行）+ 选中已保存的项目时的项目横幅 + 标签行，
+     剩下的才给素材网格。这一块以前不滚动：窗口矮（1366×768 的笔记本，视口 616～650 高）时上面几行就把高度吃光——
+     英文界面选中一个已保存的项目后网格只剩 0～24 像素，还伸出面板被裁掉；中文也只剩 59 像素（2026-12-20 矮视口巡检）。
+     现在网格（表格视图、时间轴视图同理）保底 200 像素：一整排卡片 140 + 露出下一排一点；放不下时整个内容区上下滚动，工具栏可以滚上去。
+     窗口够高时和原来一样，不出滚动条。下拉菜单的定位（fitDropdown）按内容区可视范围算，滚动容器下照样成立 */
+  #viewLocal{overflow-x:hidden;overflow-y:auto}
+  .wall,.table-wrap,.timeline{min-height:200px}
+}
+@media (min-width:901px) and (max-height:800px){
+  #editWrap.cc{min-height:482px}
+}
+@media (min-width:901px) and (max-height:700px){
+  #editWrap.cc{min-height:439px}
+  /* 媒体库在更矮的视口下（1366×768 的笔记本）：工具栏几行的上下留白和行距再收一点（只动留白，不动控件），首屏多露出一些素材卡片 */
+  .albumbar,.locbar{padding-top:6px;padding-bottom:6px}
+  .locbar{gap:6px 8px}
+  .projbanner{margin-top:8px}
+  .tagbar{padding-top:4px}
+}
 @media (max-width:980px){
-  .cc-insp{position:absolute;right:10px;top:10px;bottom:10px;z-index:20;width:290px;box-shadow:0 12px 40px rgba(0,0,0,.6);display:none}
+  /* 窄窗口：面板是浮层，固定在屏幕上（吸顶的页面顶栏下方），不跟着页面滚动。
+     2026-12-15 真机教训：它原来定位在工作台主区里、跟着页面滚——手机上往下滚一点去看时间轴，面板（连同页签和关闭按钮）就整个
+     滚到吸顶的页面顶栏后面了；层级压在顶栏之下时更是关不掉。固定住之后页签行和关闭按钮始终在屏幕里。
+     顶边 = 页面顶栏的实际底边 + 6（顶栏在手机上会换成两三行，由 edInspPlace() 量出来写进 --insp-top）。
+     z-index 50：在顶栏（5）之上，在对话框（150）、下拉菜单（180）、提示条（200）之下 */
+  .cc-insp{position:fixed;right:10px;top:var(--insp-top,64px);bottom:10px;z-index:50;width:290px;max-width:calc(100vw - 20px);box-shadow:0 12px 40px rgba(0,0,0,.6);display:none}
   .cc-insp.open{display:flex}
+  .cc-itabs{position:sticky;top:0;z-index:2;background:#17171f}   /* 页签行（右端是关闭按钮）钉在面板顶部：面板里的内容要滚动，滚到底时也还能关 */
   .cc-mini{display:inline-flex;align-items:center}
   .cc-bin{width:176px}
   .cc-exportopts{display:none}
@@ -430,6 +527,12 @@ td.muted{color:var(--muted);font-size:12.5px}
   .cc-tltop button{padding:4px 7px}
   .cc-sum{display:none}
   .pool-card .nm{padding:4px 3px;font-size:9px}      /* 卡片只有 50 多像素宽：这样「15:12:19」才放得下 */
+  .pool-card .inbin{font-size:8px;padding:1px 3px}     /* 「Imported」在这样的卡片里放得下（含 Linux 上更宽的字体） */
+  /* 空轨道的提示在手机宽度下会折成两三行，而轨道只有 34～46 像素高：上下居中、行距收紧，才不会被轨道裁掉 */
+  .cc-lane .cc-empty{top:50% !important;transform:translateY(-50%);right:8px;padding:0 2px;font-size:10px;line-height:1.3}
+}
+@media (max-width:700px) and (max-height:800px){
+  .cc-lane .cc-empty{font-size:9px;line-height:1.25}     /* 又窄又矮：英文的提示要三行才放得下 */
 }
 .card .ph{display:grid;place-items:center;color:var(--faint);font-size:24px}
 .card .badge{position:absolute;top:8px;left:8px;height:20px;padding:0 8px;border-radius:999px;background:rgba(255,255,255,.85);color:#3c4a5c;font-size:11px;font-weight:500;display:inline-flex;align-items:center;gap:4px;box-shadow:0 1px 3px rgba(31,44,67,.1)}
@@ -583,6 +686,9 @@ td.muted{color:var(--muted);font-size:12.5px}
 /* ---------- responsive ---------- */
 @media (max-width:900px){
   body{height:auto;min-height:100%;display:block;overflow:auto}
+  /* 这个布局下页面自己会滚动，内容会从吸顶的页面顶栏底下经过：顶栏改不透明（取它现在实际显示出来的颜色）。
+     桌面布局下页面不滚动，保留原来 92% 的半透明。2026-12-20 看截图：滚过之后顶栏按钮上透出底下一层很淡的文字重影 */
+  .appbar{background:#fdfefe}
   .appbar-inner{height:auto;flex-wrap:wrap;gap:10px;padding:10px 12px}
   .appbar .vdiv{display:none}
   .brand{flex:1 1 100%}
@@ -701,7 +807,7 @@ td.muted{color:var(--muted);font-size:12.5px}
       <div id="empty" class="empty">等待扫描相机文件</div>
     </div>
     </div><!-- /viewCam -->
-    <div id="viewEdit" style="display:none;flex-direction:column;flex:1;min-height:0;overflow:hidden">
+    <div id="viewEdit" style="display:none;flex-direction:column;flex:1;min-height:0;overflow:hidden auto"><!-- 上下可滚：桌面布局下视口比工作台的最小高度还矮时（见 .cc-main、edMainMin()），在工作区里滚，不让时间轴盖住预览的按钮 -->
       <div id="editWrap" style="display:none" class="cc">
         <div class="cc-top">
           <select id="edProjSel" class="cc-projsel" title="项目"></select>
@@ -762,7 +868,7 @@ td.muted{color:var(--muted);font-size:12.5px}
             <div id="edProg" class="cc-progbar" style="display:none"><i id="ccBar"></i></div>
           </div>
           <div class="cc-insp" id="edInsp">
-            <div class="cc-itabs"><button class="on" data-it="props">属性</button><button data-it="typo" data-itab="typo" style="display:none">排版</button></div>
+            <div class="cc-itabs"><button class="on" data-it="props">属性</button><button data-it="typo" data-itab="typo" style="display:none">排版</button><button id="edInspClose" class="cc-insp-close" title="关闭属性面板" aria-label="关闭属性面板">✕</button></div>
             <div class="cc-ip" data-ip="props">
               <div id="edNoSel" class="cc-empty" style="display:none">点一下时间轴上的片段，这里显示它的属性。</div>
               <div id="edPropFields" class="cc-ip">
@@ -788,12 +894,13 @@ td.muted{color:var(--muted);font-size:12.5px}
               </div>
             </div>
             <div class="cc-ip" data-ip="typo" id="edTypoCol" style="display:none">
-              <div class="cc-frow"><label>文字</label><textarea id="edTextContent" rows="2"></textarea></div>
-              <div class="cc-frow"><label>字体</label><input id="edFontFamily" type="text" placeholder="默认（跟随系统）"></div>
-              <div class="cc-frow"><label>字号%</label><input id="edFontSize" type="number" step="0.5" min="1" max="30" value="9"><label>字重</label><select id="edFontWeight"><option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option><option value="900">特粗</option></select><label class="cc-chk"><input type="checkbox" id="edItalic">斜体</label></div>
-              <div class="cc-frow"><label>颜色</label><input id="edColor" type="color" value="#ffffff"><label>对齐</label><select id="edAlign"><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select></div>
-              <div class="cc-frow"><label>描边色</label><input id="edStrokeColor" type="color" value="#000000"><label>描边宽%</label><input id="edStrokeWidth" type="number" step="0.1" min="0" max="5" value="0"><label class="cc-chk"><input type="checkbox" id="edShadow">阴影</label></div>
-              <div class="cc-frow"><label class="cc-chk"><input type="checkbox" id="edBgOn">底色条</label><label>垂直位置</label><input id="edTitleOffsetY" type="number" step="0.05" min="-3" max="3" placeholder="0"></div>
+              <div class="cc-frow"><label>文字</label><textarea id="edTextContent" rows="1"></textarea></div>
+              <div class="cc-frow"><label>字体</label><select id="edFontFamily"><option value="">默认（思源黑体 / Hanken Grotesk）</option></select><label class="cc-chk"><input type="checkbox" id="edItalic">斜体</label></div>
+<div id="edFontSample" class="cc-fontsample" aria-hidden="true"></div>
+<div id="edFontNote" class="cc-fontnote"></div>
+              <div class="cc-frow"><label>字号%</label><input id="edFontSize" type="number" step="0.5" min="1" max="30" value="9"><label>字重</label><select id="edFontWeight"><option value="400">常规</option><option value="500">中等</option><option value="600">半粗</option><option value="700">粗体</option><option value="900">特粗</option></select></div>
+              <div class="cc-frow"><label>颜色</label><input id="edColor" type="color" value="#ffffff"><label>对齐</label><select id="edAlign"><option value="center">居中</option><option value="left">左对齐</option><option value="right">右对齐</option></select><label>垂直位置</label><input id="edTitleOffsetY" type="number" step="0.05" min="-3" max="3" placeholder="0"></div>
+              <div class="cc-frow"><label>描边色</label><input id="edStrokeColor" type="color" value="#000000"><label>描边宽%</label><input id="edStrokeWidth" type="number" step="0.1" min="0" max="5" value="0"><label class="cc-chk"><input type="checkbox" id="edShadow">阴影</label><label class="cc-chk"><input type="checkbox" id="edBgOn">底色条</label></div>
               <button id="edApplyTypo" class="cc-apply" disabled>应用排版</button><i class="cc-end" aria-hidden="true"></i>
             </div>
           </div>
@@ -1600,6 +1707,7 @@ function applyLang(){
   $('addProjTitle').textContent=tr('addTitle');refreshAlbumSel();
   applyWifiGuidance();
   updateMetrics();renderLocal();
+  edFontRelang();
   edTrAll();
 }
 function localFiles(){return LOCAL}
@@ -3361,6 +3469,7 @@ function edRenderTimeline(){
     noVideo?'时间轴是空的：点左侧素材上的 ＋，或点「从素材文件夹导入」勾选素材':'无');
   $('laneAudio').innerHTML=edLaneHtml(function(c){return c.kind==='audio'},true,ED.clips.length?'（声音随视频片段）':'无');
   edUpdateTime();
+  edLayoutSoon();      // 轨道条数、选中片段变了：重量矮窗口下的最小高度、面板「下面还有内容」的阴影
 }
 function edUpdateTime(){
   $('edTime').textContent=edTC(ED.play);
@@ -3663,6 +3772,15 @@ var ED_PROP_IDS=['edSpeed','edVolume','edMuteChk','edScale','edRotation','edOpac
   'edCropL','edCropR','edCropT','edCropB','edFadeIn','edFadeOut','edBlend','edFlipH','edFlipV'];
 var ED_TYPO_IDS=['edTextContent','edFontFamily','edFontSize','edFontWeight','edItalic','edColor','edAlign',
   'edStrokeColor','edStrokeWidth','edShadow','edBgOn','edTitleOffsetY'];
+// 文字框一行高，内容多了自己长高，最多三行，再多在里面滚动（面板高度有限，见样式里 #edTypoCol 那段）
+function edTextAutosize(){
+  var t=$('edTextContent');
+  if(!t||!t.offsetParent)return;                      // 面板没显示时量不了，切到排版页签时再量
+  t.rows=1;t.style.height='auto';
+  var one=t.clientHeight;                             // 一行多高
+  t.style.height=Math.max(one,Math.min(t.scrollHeight,one*3))+'px';
+  t.scrollTop=0;
+}
 function edSetV(id,v){var e=$(id);if(!e)return;if(e.type==='checkbox')e.checked=!!v;else e.value=(v==null?'':v)}
 function edNum(id){var v=parseFloat($(id).value);return isNaN(v)?null:v}
 function edMarkDirty(){
@@ -3687,7 +3805,7 @@ document.querySelectorAll('#edPropFields .cc-frow, #edTypoCol .cc-frow').forEach
     }else if(n.tagName==='LABEL'){unit=null}
     else if(unit){
       unit.appendChild(n);
-      if(n.tagName==='TEXTAREA'||(n.tagName==='INPUT'&&!/^(number|color|checkbox)$/.test(n.type)))unit.classList.add('grow');
+      if(n.tagName==='TEXTAREA'||(n.tagName==='INPUT'&&!/^(number|color|checkbox)$/.test(n.type))||n.id==='edFontFamily')unit.classList.add('grow');
       if(unit.querySelector('#edBlend'))unit.classList.add('cc-vis');     // 音频片段没有「混合」
     }
   });
@@ -3721,12 +3839,12 @@ function edSyncPanel(force){
   edSetV('edFlipH',c&&c.flipH);edSetV('edFlipV',c&&c.flipV);
   var st=(c&&c.text)||{};
   edSetV('edTextContent',isText?(st.content||''):'');
-  edSetV('edFontFamily',st.fontFamily||'');
+  edTextAutosize();
+  edFontShow(isText?(st.fontFamily||''):'');
   edSetV('edFontSize',st.fontSize?Math.round(st.fontSize*1000)/10:9);
-  // 自动字幕用的是 600 这类下拉里原本没有的字重：补一项再选中，不然下拉框显示成空白
-  var fw=String(Math.round(st.fontWeight||400)),fwSel=$('edFontWeight');
-  if(!Array.prototype.some.call(fwSel.options,function(o){return o.value===fw})){var fwo=document.createElement('option');fwo.value=fw;fwo.textContent=fw;fwSel.appendChild(fwo)}
-  fwSel.value=fw;
+  // 字重只列这个字体实际有的档；片段存的字重不在档里时显示它实际会画成的那一档（清单没拿到时还是补一项的老规矩）
+  edFontWeightSync(isText?($('edFontFamily').value):'',Math.round(st.fontWeight)||400);
+  edFontAfterShow();
   $('edItalic').checked=!!st.italic;
   edSetV('edColor',st.color||'#ffffff');
   $('edAlign').value=st.align||'center';
@@ -3799,6 +3917,174 @@ async function edApplyTypoNow(){
   await edCmd({op:'updateClip',clipId:c.id,patch:patch});
 }
 $('edApplyTypo').onclick=function(){edRun(edApplyTypoNow,'排版已应用')};
+
+/* ---- 字体：下拉里只列这台机器上剪辑引擎实际能用的字体；选完先看样张和缺字提示，再点「应用排版」 ----
+   引擎不认的字体名（楷体、微软雅黑、没装的英文字体……）它不报错，直接拿它最先登记的那个字面来画，字重也不跟。
+   服务端在发命令之前会把这些名字换成对应的可用字体；这里把「实际会用哪个、哪些字不在里面」提前告诉用户。 */
+var ED_FONTS=null,ED_FONT_SEQ=0,ED_FONT_CHK={};
+var ED_FONT_W={400:'常规',500:'中等',600:'半粗',700:'粗体',900:'特粗',300:'细体',200:'极细',100:'极细',800:'特粗'};
+function edFontByFamily(family){
+  if(!ED_FONTS||!family)return null;
+  for(var i=0;i<ED_FONTS.families.length;i++)if(ED_FONTS.families[i].family===family)return ED_FONTS.families[i];
+  return null;
+}
+function edFontList(cb){
+  if(ED_FONTS!==null&&ED_FONTS!==undefined)return cb(ED_FONTS);
+  fetch('/api/editor/fonts').then(function(r){return r.json()}).then(function(d){ED_FONTS=(d&&d.ok&&d.families&&d.families.length)?d:false;cb(ED_FONTS)}).catch(function(){ED_FONTS=false;cb(false)});
+}
+function edFontLabel(f){
+  if(LANG==='en')return f.en||f.family;
+  return (!f.han&&f.latin&&!f.emoji)?(f.en||f.family)+'（英文）':(f.label||f.family);   // 只有英文数字的字体标出来，免得选了才发现中文没变
+}
+function edFontHasOption(v){return Array.prototype.some.call($('edFontFamily').options,function(o){return o.value===v})}
+// 清单里没有的字体名（老工程里存的、或者清单没拿到）：照样列一项，提示里说明它没装
+function edFontEnsure(family){
+  if(!family||edFontHasOption(family))return;
+  $('edFontFamily').appendChild(new Option(family+(LANG==='en'?' (not installed)':'（没装）'),family));
+}
+function edFontRebuild(){
+  if(!ED_FONTS)return;
+  var sel=$('edFontFamily'),keep=sel.value;
+  var extra=Array.prototype.filter.call(sel.options,function(o){return o.value&&!edFontByFamily(o.value)}).map(function(o){return o.value});
+  sel.innerHTML='';
+  sel.appendChild(new Option(edDefaultLabel(),''));   // 英文数字用引擎默认的字体；它的名字、缺的字借给谁由服务端按这台机器的实际情况给
+  ED_FONTS.groups.forEach(function(g){
+    var og=document.createElement('optgroup');og.label=LANG==='en'?g.en:g.zh;
+    ED_FONTS.families.forEach(function(f){if(f.group===g.id)og.appendChild(new Option(edFontLabel(f),f.family))});
+    if(og.children.length)sel.appendChild(og);
+  });
+  extra.forEach(edFontEnsure);edFontEnsure(keep);sel.value=keep||'';
+}
+function edDefaultLabel(){
+  var l=ED_FONTS&&ED_FONTS.default_label;
+  return (l&&(LANG==='en'?l.en:l.zh))||edTr('默认（思源黑体 / Hanken Grotesk）');
+}
+function edFontPickWeight(ws,w){
+  ws=ws.slice().sort(function(a,b){return a-b});
+  if(!ws.length)return 400;
+  if(ws.indexOf(w)>=0)return w;
+  var i;
+  if(w<=500){for(i=ws.length-1;i>=0;i--)if(ws[i]<=w)return ws[i];return ws[0]}
+  for(i=0;i<ws.length;i++)if(ws[i]>=w)return ws[i];
+  return ws[ws.length-1];
+}
+// 该给这个字体列哪几档字重（和服务端 weight_options 同一套规则）：标准档位里落到同一张字面的只留一档
+function edFontWeightOptions(weights){
+  var ws=(weights&&weights.length?weights:[400]).slice().sort(function(a,b){return a-b}),byFace={},out=[],std=[400,500,600,700,900];
+  std.forEach(function(w){var fw=edFontPickWeight(ws,w);(byFace[fw]=byFace[fw]||[]).push(w)});
+  Object.keys(byFace).map(Number).sort(function(a,b){return a-b}).forEach(function(fw){
+    var s=byFace[fw];out.push(s.indexOf(fw)>=0?fw:s.slice().sort(function(a,b){return Math.abs(a-fw)-Math.abs(b-fw)||a-b})[0])});
+  if(ws.length<=4)ws.forEach(function(w){if(!(w in byFace))out.push(w)});
+  return out.sort(function(a,b){return a-b});
+}
+function edFontWeightSync(family,want){
+  var sel=$('edFontWeight'),f=edFontByFamily(family)||((!family&&ED_FONTS)?edFontByFamily(ED_FONTS.default):null);
+  var opts=(ED_FONTS&&f)?edFontWeightOptions(f.weights):[400,500,600,700,900];
+  var same=sel.options.length===opts.length&&opts.every(function(w,i){return +sel.options[i].value===w});
+  if(!same){
+    sel.innerHTML='';
+    opts.forEach(function(w){sel.appendChild(new Option(edTr(ED_FONT_W[w]||String(w)),String(w)))});
+  }
+  var val=edFontPickWeight(opts,want);
+  if(!(ED_FONTS&&f)&&opts.indexOf(want)<0&&!Array.prototype.some.call(sel.options,function(o){return +o.value===want})){
+    sel.appendChild(new Option(String(want),String(want)));sel.value=String(want);return want;   // 自动字幕用的 600 这类：补一项，不然显示成空白
+  }
+  sel.value=String(val);return val;
+}
+function edFontText(){
+  var t=$('edTextContent'),c=ED.sel?edSelClip():null;
+  return String((t.dataset.dirty?t.value:(c&&c.text&&c.text.content))||'').trim();
+}
+// 字体下拉下面那段提示：没装的名字对到了哪、哪些字不在所选字体里（会由谁画）
+function edFontNote(d){
+  var en=LANG==='en',def=ED_FONTS&&ED_FONTS.default?edFontByFamily(ED_FONTS.default):null;
+  var f=edFontByFamily(d.family),name=en?((d.en||d.family)||(d.status==='default'?'the default font':d.requested)):(d.label||(d.status==='default'?'默认字体':d.requested));
+  var fb=d.fallback?(en?d.fallback_family:d.fallback):'';
+  // 引擎不认识的名字：它拿兜底的字体画（成品里是思源黑体）。样张照兜底的字体画了，这里说清楚是哪个
+  if(d.status==='unknown')return [edTr(d.family?'「'+d.requested+'」没有安装，会用「'+name+'」显示':'「'+d.requested+'」没有安装，会用默认字体显示')];
+  var parts=[];
+  if(d.status==='alias'||d.status==='guess')parts.push(edTr('「'+d.requested+'」没有安装，已对应到「'+name+'」'));
+  // lent：由别的字面来画的字；boxes：所选字体里没有的组合符号——引擎不去借，画成缺字框（服务端在前面垫了虚线圆）；
+  // undrawable：哪个字体都没有的——引擎拿缺字框画（方框或空白），不能说成「别的字体会画」
+  var miss=(d.undrawable===undefined?(d.lent||d.missing):d.lent)||[],lost=d.undrawable||[],boxes=d.boxes||[];
+  // 「默认」本身就是西文一种、中文借思源黑体（下拉里写着），借字不用说；只说画不出来的
+  if(d.status==='default')miss=[];
+  if(!miss.length&&!lost.length&&!boxes.length)return parts;
+  var han=miss.filter(function(ch){return /[\u3400-\u9fff\uf900-\ufaff]/.test(ch)}).length;
+  if(han===miss.length&&miss.length&&!(f&&f.han))parts.push(edTr('「'+name+'」只有英文和数字，中文会用'+(fb?'「'+fb+'」':'系统里别的字体')+'显示'));
+  else if(miss.length){
+    var more=miss.length>8?' 等 '+miss.length+' 个字':'';   // 只列前 8 个，后面还有几个要说清楚
+    parts.push(edTr('「'+name+'」里没有 '+miss.slice(0,8).join('、')+more+'，会用'+(fb?'「'+fb+'」':'系统里别的字体')+'显示'));
+  }
+  if(lost.length){
+    var moreLost=lost.length>8?' 等 '+lost.length+' 个字':'';
+    parts.push(edTr('「'+name+'」里没有 '+lost.slice(0,8).join('、')+moreLost+'，所有字体都画不了，会显示成方框或空白'));
+  }
+  if(boxes.length)parts.push(edTr('「'+name+'」里没有组合符号 '+boxes.slice(0,6).join('、')+'，会显示成方框'));
+  return parts;
+}
+function edFontRefresh(){
+  var seq=++ED_FONT_SEQ,s=$('edFontSample'),n=$('edFontNote');
+  n.classList.remove('warn');
+  if(!ED_FONTS){s.textContent='';n.textContent='';return}
+  var fam=$('edFontFamily').value,text=edFontText(),weight=parseInt($('edFontWeight').value,10)||400,ital=$('edItalic').checked;
+  // 缺的字由哪个字体画跟字重、斜体有关（粗的借粗的，斜的先借带倾斜的），所以这两样也进查询和缓存键
+  var q='family='+encodeURIComponent(fam)+'&text='+encodeURIComponent(text.slice(0,40))+'&weight='+weight+(ital?'&italic=1':'');
+  var img=new Image();img.alt='';img.decoding='async';
+  img.onload=function(){if(seq!==ED_FONT_SEQ)return;s.textContent='';s.appendChild(img)};
+  img.onerror=function(){if(seq===ED_FONT_SEQ)s.textContent=''};
+  img.src='/api/editor/fonts/sample?'+q;
+  var show=function(d){
+    if(seq!==ED_FONT_SEQ)return;
+    var msg=(d&&d.ok)?edFontNote(d):[];
+    n.textContent=msg.join(LANG==='en'?'; ':'；');n.classList.toggle('warn',!!msg.length);
+  };
+  if(ED_FONT_CHK[q])return show(ED_FONT_CHK[q]);
+  fetch('/api/editor/fonts/check?'+q).then(function(r){return r.json()}).then(function(d){ED_FONT_CHK[q]=d;show(d)}).catch(function(){});
+}
+// 选中某个字体名：清单里没有的照样列出来并选中。只管把下拉设对，样张和提示由 edFontAfterShow 刷新
+function edFontShow(family){
+  var sel=$('edFontFamily');
+  var set=function(){
+    edFontEnsure(family);sel.value=family||'';sel.title=family||sel.options[0].textContent;
+    edFontAfterShow();
+  };
+  edFontEnsure(family);sel.value=family||'';sel.title=family||sel.options[0].textContent;
+  edFontList(function(){
+    if(!ED_FONTS)return;
+    if(sel.options.length<2)edFontRebuild();
+    set();
+  });
+}
+// 面板同步完之后：选中的是文字片段就刷新样张和提示，别的片段清掉
+function edFontAfterShow(){
+  var c=ED.sel?edSelClip():null;
+  if(!(c&&c.kind==='text')){$('edFontSample').textContent='';$('edFontNote').textContent='';return}
+  if(ED_FONTS)edFontRefresh();
+}
+$('edFontFamily').addEventListener('change',function(){
+  var w=parseInt($('edFontWeight').value,10)||400,nw=edFontWeightSync(this.value,w);
+  if(nw!==w){$('edFontWeight').value=String(nw);$('edFontWeight').dataset.dirty='1';edMarkDirty()}   // 原来那档字重新字体没有：跟着落到它有的档
+  this.title=this.value||this.options[0].textContent;
+  edFontRefresh();
+});
+$('edFontWeight').addEventListener('change',edFontRefresh);
+$('edItalic').addEventListener('change',edFontRefresh);
+var ED_FONT_TYPE_TIMER=null;
+$('edTextContent').addEventListener('input',function(){edTextAutosize();clearTimeout(ED_FONT_TYPE_TIMER);ED_FONT_TYPE_TIMER=setTimeout(edFontRefresh,400)});   // 改了文字，缺字提示跟着变
+// 切换界面语言：分组名、默认项、字重档这些是按语言生成的，重画一遍
+function edFontRelang(){
+  if(!ED_FONTS)return;
+  var sel=$('edFontFamily');
+  if(sel.options.length<2)return;
+  ED_FONT_CHK={};edFontRebuild();
+  edFontWeightSync(sel.value,parseInt($('edFontWeight').value,10)||400);
+  edFontRefresh();
+}
+function edFontFixToast(d){
+  var k=(d&&d.font_fixes||[]).length;
+  if(k)uiToast(edTr('已把 '+k+' 处文字的字体换成这台机器上有的字体'));
+}
 
 /* ---- 关键帧 ---- */
 document.querySelector('.cc-kfrow').addEventListener('click',function(e){
@@ -4120,8 +4406,68 @@ document.querySelector('.cc-itabs').addEventListener('click',function(e){
   var b=e.target.closest('[data-it]');if(!b)return;
   document.querySelectorAll('.cc-itabs button').forEach(function(x){x.classList.toggle('on',x===b)});
   document.querySelectorAll('.cc-ip[data-ip]').forEach(function(p){p.style.display=p.dataset.ip===b.dataset.it?'flex':'none'});
+  edTextAutosize();
+  edLayoutSoon();
 });
+/* 浮层形态（980 像素以下）的属性面板固定在页面顶栏下方：顶栏多高由这里量（它会随窗口宽度、界面语言换行） */
+function edInspPlace(){
+  var bar=document.querySelector('.appbar'),insp=$('edInsp');
+  if(bar&&insp)insp.style.setProperty('--insp-top',(Math.round(bar.getBoundingClientRect().bottom)+6)+'px');
+}
 $('edInspToggle').onclick=function(){$('edInsp').classList.toggle('open')};
+$('edInspClose').onclick=function(){$('edInsp').classList.remove('open')};
+edInspPlace();
+window.addEventListener('resize',edInspPlace);
+if(window.ResizeObserver&&document.querySelector('.appbar'))new ResizeObserver(edInspPlace).observe(document.querySelector('.appbar'));
+/* ---- 矮窗口（2026-12-20）：窗口不够高时，时间轴工具栏曾盖住预览底下的播放按钮（⏮ ◀ ▶），见 .cc-main 的注释。
+   样式里给的最小高度是按常见内容算的；行数会变（导出进度条出现、提示徽标换行、英文更长、多一条画中画轨道），所以每次按实际内容重量一遍：
+     · 中部最小高度 = 预览区的最小高度 + 它上下的各行 + 内边距（播放条不出中部）；
+     · 工作台最小高度 = 顶部工具栏 + 中部 + 时间轴的全部内容（工具栏、标尺、所有轨道）——视口连这个都放不下时，
+       工作区里出滚动条；时间轴自己不压矮、不在轨道区里出上下滚动条（轨道只露半条、还要在一个小窗里滚，比整个工作区滚更难发现）。
+   返回这次有没有改值；每帧最多量一次（edLayoutSoon），免得拖拽时每一下都强制排版 */
+function edMainMin(){
+  var m=document.querySelector('.cc-main'),p=document.querySelector('.cc-previewcol'),v=document.querySelector('.cc-pv'),w=$('editWrap');
+  if(!m||!p||!v||!w)return false;
+  if(!w.offsetParent)return false;                   // 没进工作台时量出来全是 0，等进去再量（edRenderTimeline 末尾）
+  var changed=false,cs=getComputedStyle(m),pv=parseFloat(getComputedStyle(v).minHeight)||0;
+  var mm=Math.ceil(p.scrollHeight-v.offsetHeight+pv+parseFloat(cs.paddingTop)+parseFloat(cs.paddingBottom))+'px';
+  if(m.style.minHeight!==mm){m.style.minHeight=mm;changed=true}
+  var top=document.querySelector('.cc-top'),tl=document.querySelector('.cc-tl'),tt=document.querySelector('.cc-tltop'),sc=$('ccScroll');
+  if(top&&tl&&tt&&sc){
+    var t=getComputedStyle(tl),s=getComputedStyle(sc);
+    // sc.scrollHeight 是轨道区的全部内容（标尺 + 所有轨道），不受它当前被压多矮影响；末项是横向滚动条自己占的高度
+    var tm=parseFloat(t.borderTopWidth)+parseFloat(t.borderBottomWidth)+parseFloat(t.paddingTop)+parseFloat(t.paddingBottom)+tt.offsetHeight+parseFloat(s.marginTop)+sc.scrollHeight+(sc.offsetHeight-sc.clientHeight);
+    var wm=Math.ceil(top.offsetHeight+parseFloat(mm)+tm)+'px';
+    if(w.style.minHeight!==wm){w.style.minHeight=wm;changed=true}
+  }
+  return changed;
+}
+/* 属性面板下面还有没滚到的内容时加 cc-more：「应用」按钮吸在底边、上方压一层阴影（见 .cc-insp.cc-more） */
+function edInspMore(){var p=$('edInsp');if(p)p.classList.toggle('cc-more',p.scrollHeight-p.scrollTop-p.clientHeight>6)}
+var ED_LAYOUT_Q=false;
+function edLayoutSoon(retry){
+  if(ED_LAYOUT_Q)return;ED_LAYOUT_Q=true;
+  var left=typeof retry==='number'?retry:2;        // 当事件监听器用时参数是事件对象，不算次数
+  requestAnimationFrame(function(){
+    ED_LAYOUT_Q=false;
+    try{
+      // 改了最小高度会让布局变（滚动条出现或消失、轨道换行），变了就再量一次；值稳定下来自然就停了
+      if(edMainMin()&&left>0)edLayoutSoon(left-1);
+      edInspMore();
+    }catch(e){}
+  });
+}
+(function(){
+  var p=$('edInsp');
+  if(p){
+    p.addEventListener('scroll',function(){try{edInspMore()}catch(e){}},{passive:true});
+    // 面板里的内容变了（选中片段变了、切页签、样张和缺字提示异步出来、文字框自己长高）：重量「下面还有内容」的阴影
+    if(window.MutationObserver)new MutationObserver(edLayoutSoon).observe(p,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['class','style']});
+  }
+  window.addEventListener('resize',edLayoutSoon);
+  // 几行的高度变了、导出进度条出现或消失、时间轴工具栏换行、轨道区的横向滚动条出现或消失（工作区的竖向滚动条会让它变窄）：重量
+  if(window.ResizeObserver)['.cc-pmeta','.cc-transport','#edProg','.cc-tltop','#ccScroll'].forEach(function(sel){var e=document.querySelector(sel);if(e)new ResizeObserver(edLayoutSoon).observe(e)});
+})();
 
 /* ---- 工具条：分割 / 掐头 / 去尾 / 删除 / 定格 / 画中画 / 分离音轨 ---- */
 $('edSplit').onclick=function(){
@@ -4279,7 +4625,7 @@ $('edProjNew').onclick=async function(){
     await ED_Q;release=edHoldCommands();
     var d=await edApi('/api/editor/session',{method:'POST',body:JSON.stringify({action:'new',name:name})});
     ED.sel=null;edRenderProjects(d.projects||[],d.project);edSetState(d);
-    uiToast('项目已创建：'+d.name);
+    uiToast('项目已创建：'+d.name);edFontFixToast(d);
   }catch(err){uiToast(edErr(err),'warn')}finally{if(release)release()}
 };
 // 打开工程要等引擎（偶发会慢到几十秒，2026-12-01 真机见过一次 51 秒）：期间给个状态、暂时禁用下拉。
@@ -4298,7 +4644,7 @@ $('edProjSel').addEventListener('change',async function(){
     await ED_Q;release=edHoldCommands();
     var d=await edApi('/api/editor/session',{method:'POST',body:JSON.stringify({action:'open',name:name})});
     ED.sel=null;ED.pps=null;edRenderProjects(d.projects||[],d.project);edSetState(d);edFitZoom();
-    uiToast('已打开项目：'+name);
+    uiToast('已打开项目：'+name);edFontFixToast(d);
   }catch(err){
     uiToast(edErr(err),'warn');
     var s=await (await fetch('/api/editor/session')).json();
@@ -4318,7 +4664,7 @@ $('edProjDel').onclick=async function(){
     var d=await edApi('/api/editor/session',{method:'POST',body:JSON.stringify({action:'delete',name:ED.name})});
     // 当前项目删掉后会话就没了：直接建一个新的空项目接着用
     var n=await edApi('/api/editor/session',{method:'POST',body:JSON.stringify({action:'new',name:edDefaultName()})});
-    ED.sel=null;ED.pps=null;edRenderProjects(n.projects||[],n.project);edSetState(n);edFitZoom();
+    ED.sel=null;ED.pps=null;edRenderProjects(n.projects||[],n.project);edSetState(n);edFitZoom();edFontFixToast(n);
     uiToast('项目已删除');
   }catch(err){uiToast(edErr(err),'warn')}finally{if(release)release()}
 };
@@ -4355,6 +4701,7 @@ async function edOpenWorkbench(){
       edRenderProjects(d.projects||[],d.project);
       edSetState(d);
       if(d.recovered)uiToast('已恢复上次编辑的项目');
+      edFontFixToast(d);
     }else{
       // 第一次进来给一个空项目：上哪些素材由用户自己挑，不再把整个素材库铺满时间轴
       var name=edDefaultName();
@@ -4409,10 +4756,10 @@ var ED_EN={
   '位置X':'Pos X','位置Y':'Pos Y',
   '效果链（套用在选中片段上的全部效果，可调参数或移除）':'Effect chain (every effect on the selected clip; adjust parameters or remove)',
   '应用修改':'Apply','应用排版':'Apply',
-  '文字':'Text','字体':'Font','默认（跟随系统）':'Default (system)','字号%':'Size %','字重':'Weight',
-  '常规':'Regular','中等':'Medium','半粗':'Semi-bold','粗体':'Bold','特粗':'Black','斜体':'Italic',
+  '文字':'Text','字体':'Font','默认（思源黑体 / Hanken Grotesk）':'Default (Noto Sans CJK SC / Hanken Grotesk)','字号%':'Size %','字重':'Weight',
+  '常规':'Regular','中等':'Medium','半粗':'Semi-bold','粗体':'Bold','特粗':'Black','斜体':'Italic','细体':'Light','极细':'Thin',
   '颜色':'Color','对齐':'Align','居中':'Center','左对齐':'Left','右对齐':'Right',
-  '描边色':'Stroke color','描边宽%':'Stroke %','阴影':'Shadow','底色条':'Background bar','垂直位置':'Vertical position',
+  '描边色':'Stroke','描边宽%':'Width','阴影':'Shadow','底色条':'Plate','垂直位置':'Y offset',
   // 效果链里的参数
   '移除':'Remove','时长':'Duration','秒':'s','未知效果':'Unknown effect',
   // 工具条
@@ -4421,7 +4768,7 @@ var ED_EN={
   // 工具提示
   '4K 素材会先在后台生成低分辨率的预览代理，完成后拖动时间轴更流畅；导出始终用原片，不受影响':'4K clips get a low-resolution preview proxy in the background first; scrubbing gets smoother once it is ready. Exports always use the original footage',
   '回到开头（Home）':'Go to start (Home)','上一帧（←）':'Previous frame (←)','下一帧（→）':'Next frame (→)',
-  '属性面板':'Properties panel',
+  '属性面板':'Properties panel','关闭属性面板':'Close the properties panel',
   '缩放关键帧':'Scale keyframe','位置X关键帧':'Position X keyframe','位置Y关键帧':'Position Y keyframe','旋转关键帧':'Rotation keyframe',
   '透明度关键帧':'Opacity keyframe','音量关键帧':'Volume keyframe','清除这个片段的全部关键帧':'Clear all keyframes on this clip',
   '导出时消除手持抖动':'Removes handheld shake on export',
@@ -4584,7 +4931,21 @@ var ED_EN_RE=[
   [/^已打开项目：(.+)$/,'Project opened: $1'],
   [/^确定删除「(.+)」吗？工程里的剪辑记录会一并删除，已导出的成片不受影响。$/,'Delete "$1"? Its edit history is deleted too; exported videos are not affected.'],
   [/^剪辑引擎不可用：(.+)$/,'Edit engine unavailable: $1'],
-  [/^剪辑工作台没打开：(.+)$/,'Edit Studio could not be opened: $1']
+  [/^剪辑工作台没打开：(.+)$/,'Edit Studio could not be opened: $1'],
+  // 字体下拉下面的提示
+  [/^「(.+)」没有安装，会用默认字体显示$/,'"$1" is not installed; the default font is used instead'],
+  [/^「(.+)」没有安装，会用「(.+)」显示$/,'"$1" is not installed; shown in "$2" instead'],
+  [/^「(.+)」没有安装，已对应到「(.+)」$/,'"$1" is not installed; using "$2" instead'],
+  [/^「(.+)」只有英文和数字，中文会用「(.+)」显示$/,'"$1" covers only Latin letters and digits; Chinese text is drawn in "$2"'],
+  [/^「(.+)」只有英文和数字，中文会用系统里别的字体显示$/,'"$1" covers only Latin letters and digits; Chinese text is drawn in another installed font'],
+  [/^「(.+)」里没有 (.+?)，会用「(.+)」显示$/,'"$1" has no glyphs for $2; they are drawn in "$3"'],
+  [/^「(.+)」里没有 (.+?)，会用系统里别的字体显示$/,'"$1" has no glyphs for $2; they are drawn in another installed font'],
+  [/^「(.+)」里没有 (.+?) 等 (\d+) 个字，会用「(.+)」显示$/,'"$1" has no glyphs for $2 ($3 characters in total); they are drawn in "$4"'],
+  [/^「(.+)」里没有 (.+?) 等 (\d+) 个字，会用系统里别的字体显示$/,'"$1" has no glyphs for $2 ($3 characters in total); they are drawn in another installed font'],
+  [/^「(.+)」里没有 (.+?)，所有字体都画不了，会显示成方框或空白$/,'"$1" has no glyphs for $2; no installed font can draw them, so they appear as empty boxes'],
+  [/^「(.+)」里没有 (.+?) 等 (\d+) 个字，所有字体都画不了，会显示成方框或空白$/,'"$1" has no glyphs for $2 ($3 characters in total); no installed font can draw them, so they appear as empty boxes'],
+  [/^「(.+)」里没有组合符号 (.+?)，会显示成方框$/,'"$1" has no glyphs for the combining marks $2; they show as empty boxes'],
+  [/^已把 (\d+) 处文字的字体换成这台机器上有的字体$/,'Switched the font of $1 text clips to fonts available on this machine']
 ];
 // 时间轴角标、效果链名称这些地方要的是单词形式（同一个中文在别处是复数/全称）
 var ED_EN_TAG={'转场':'Transition','画中画':'PiP'};
