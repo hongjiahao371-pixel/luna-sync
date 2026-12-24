@@ -1,0 +1,14 @@
+#!/bin/bash
+set -e
+
+APPID="lunasync"
+APP_DIR="/usr/local/${APPID}"
+
+# NOTE: Per TOS 7 Permission Model (§10.3), the dedicated user 'lunasync'
+# is automatically created by the TOS platform before installation.
+# Do NOT invoke useradd here.
+
+mkdir -p "${APP_DIR}/data" "${APP_DIR}/logs" 2>/dev/null || true
+chown "${APPID}:${APPID}" "${APP_DIR}/data" "${APP_DIR}/logs" 2>/dev/null || true
+
+exit 0

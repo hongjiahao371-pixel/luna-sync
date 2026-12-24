@@ -1,0 +1,181 @@
+[zh-cn]
+name = "Luna Sync 相机同步"
+auth = "jvsheng"
+descript = "专为 Luna 相机打造的无线媒体自动同步与网页管理中心。支持自动识别 USB/内置无线网卡直连相机热点，或通过局域网 IP 增量同步照片与视频至铁威马 NAS 共享文件夹，提供在线预览、标签精选与轻量转码。"
+release_note = "1. 首发适配铁威马 TOS 7 原生 Deb 双架构，支持自动挂载 LunaSync 共享文件夹与无网卡局域网模式。"
+important = ""
+
+[zh-hk]
+name = "Luna Sync 相機同步"
+auth = "jvsheng"
+descript = "專為 Luna 相機打造的無線媒體自動同步與網頁管理中心。支援自動識別無線網卡直連相機熱點，或透過區域網 IP 增量同步照片與影片至 TerraMaster NAS 共用資料夾，提供線上預覽與轉碼。"
+release_note = "1. 首發適配 TerraMaster TOS 7 原生 Deb 雙架構，支援自動掛載 LunaSync 共用資料夾。"
+important = ""
+
+[en-us]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Detects wireless interfaces or connects over LAN IP to incrementally sync, preview, organize, and transcode photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 dual-architecture Deb release with TNAS shared folder integration and graceful Wi-Fi/LAN fallback."
+important = ""
+
+[ko-kr]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "TerraMaster NAS용 Luna 카메라 무선 미디어 자동 동기화 및 웹 관리 도구입니다. 무선 인터페이스 자동 감지 및 LAN IP 연결을 통해 사진과 동영상을 TNAS 공유 폴더로 증분 동기화하고 미리보기 및 변환을 지원합니다."
+release_note = "1. TNAS 공유 폴더 통합을 지원하는 최초의 네이티브 TOS 7 릴리스입니다."
+important = ""
+
+[ja-jp]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "TerraMaster NAS 向けの Luna カメラ無線メディア自動同期・Web管理ツールです。Wi-Fi アダプタの自動検出または LAN IP 接続により、写真や動画を TNAS 共有フォルダへ増分同期・プレビュー・変換します。"
+release_note = "1. TNAS 共有フォルダ連携に対応した TOS 7 ネイティブ初回リリース。"
+important = ""
+
+[de-de]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatische drahtlose Kamera-Mediensynchronisierung und Web-Medienverwaltung für Luna-Kameras auf TerraMaster NAS. Synchronisiert, organisiert und transkodiert Fotos und Videos direkt in einen TNAS-Freigabeordner."
+release_note = "1. Erste native TOS 7 Version mit TNAS-Freigabeordner-Integration."
+important = ""
+
+[fr-fr]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Synchronisation sans fil automatique et gestionnaire Web de médias pour caméras Luna sur TerraMaster NAS. Synchronise, prévisualise et transcode vos photos et vidéos directement dans un dossier partagé TNAS."
+release_note = "1. Première version native TOS 7 avec intégration des dossiers partagés TNAS."
+important = ""
+
+[it-it]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Sincronizzazione wireless automatica e gestore multimediale Web per fotocamere Luna su TerraMaster NAS. Sincronizza, visualizza in anteprima e transcodifica foto e video direttamente in una cartella condivisa TNAS."
+release_note = "1. Prima versione nativa TOS 7 con integrazione delle cartelle condivise TNAS."
+important = ""
+
+[es-es]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Sincronización inalámbrica automática y gestor multimedia Web para cámaras Luna en TerraMaster NAS. Sincroniza, previsualiza y transcodifica fotos y vídeos directamente en una carpeta compartida de TNAS."
+release_note = "1. Primera versión nativa para TOS 7 con integración de carpetas compartidas TNAS."
+important = ""
+
+[hu-hu]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[pl-pl]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatyczna bezprzewodowa synchronizacja multimediów i menedżer WWW dla kamer Luna na TerraMaster NAS. Synchronizuje, wyświetla podgląd i transkoduje zdjęcia oraz filmy bezpośrednio do folderu współdzielonego TNAS."
+release_note = "1. Pierwsze natywne wydanie dla TOS 7 z integracją folderów współdzielonych TNAS."
+important = ""
+
+[tr-tr]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "TerraMaster NAS üzerindeki Luna kameralar için otomatik kablosuz medya senkronizasyonu ve web medya yöneticisi. Fotoğraf ve videoları doğrudan bir TNAS paylaşılan klasörüne senkronize eder ve önizler."
+release_note = "1. TNAS paylaşılan klasör entegrasyonuna sahip ilk yerel TOS 7 sürümü."
+important = ""
+
+[ru-ru]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Автоматическая беспроводная синхронизация медиафайлов и веб-менеджер для камер Luna на TerraMaster NAS. Инкрементная синхронизация, предпросмотр и перекодирование фото и видео прямо в общую папку TNAS."
+release_note = "1. Первый нативный релиз для TOS 7 с интеграцией общих папок TNAS."
+important = ""
+
+[pt-pt]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Sincronização sem fios automática e gestor multimédia Web para câmaras Luna no TerraMaster NAS. Sincroniza, pré-visualiza e transcodifica fotografias e vídeos diretamente para uma pasta partilhada TNAS."
+release_note = "1. Lançamento nativo inicial para TOS 7 com integração de pastas partilhadas TNAS."
+important = ""
+
+[cs-cz]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[da-dk]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[nl-nl]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[nb-no]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[sv-se]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[el-gr]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[ro-ro]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[th-th]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[vi-vn]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[id-id]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[ar-sa]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""
+
+[he-il]
+name = "Luna Sync"
+auth = "jvsheng"
+descript = "Automatic wireless camera media sync and web media manager for Luna cameras on TerraMaster NAS. Incrementally syncs, previews, and transcodes photos and videos directly into a TNAS shared folder."
+release_note = "1. Initial native TOS 7 release with TNAS shared folder integration."
+important = ""

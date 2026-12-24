@@ -1,0 +1,48 @@
+#!/bin/bash
+set -e
+
+APPID="lunasync"
+APP_DIR="/usr/local/${APPID}"
+DATA_DIR="${APP_DIR}/data"
+LOG_DIR="${APP_DIR}/logs"
+
+mkdir -p "${DATA_DIR}" "${DATA_DIR}/state" "${DATA_DIR}/tmp" "${DATA_DIR}/downloads" "${DATA_DIR}/run/wpa_supplicant" "${LOG_DIR}" 2>/dev/null || true
+
+# Ensure metadata permissions conform to TOS 7 specification
+chmod 644 "${APP_DIR}/config.ini" 2>/dev/null || true
+chmod 644 "${APP_DIR}/${APPID}.lang" 2>/dev/null || true
+chmod 644 "${APP_DIR}/images/icons/${APPID}.svg" 2>/dev/null || true
+chmod 755 "${APP_DIR}/bin/${APPID}" 2>/dev/null || true
+
+# Provision or locate TNAS shared folder for persistent camera media (§10.6)
+SHARE_PATH=""
+if command -v ter_share_add >/dev/null 2>&1; then
+    SHARE_PATH="$(ter_share_add -name "LunaSync" -owner "${APPID}" 2>/dev/null || ter_share_add -name "LunaSync" 2>/dev/null || true)"
+fi
+if [ -n "${SHARE_PATH}" ] && [ -d "${SHARE_PATH}" ]; then
+    printf '%s\n' "${SHARE_PATH}" > "${DATA_DIR}/share_path.txt"
+    chown "${APPID}:${APPID}" "${SHARE_PATH}" 2>/dev/null || true
+elif [ -d "/Volume1/LunaSync" ]; then
+    printf '%s\n' "/Volume1/LunaSync" > "${DATA_DIR}/share_path.txt"
+    chown "${APPID}:${APPID}" "/Volume1/LunaSync" 2>/dev/null || true
+fi
+
+# Set application directory ownership to the dedicated non-root user
+chown -R "${APPID}:${APPID}" "${APP_DIR}" 2>/dev/null || true
+chmod 750 "${DATA_DIR}" "${LOG_DIR}" 2>/dev/null || true
+
+case "$1" in
+    configure)
+        if [ -n "$2" ]; then
+            echo "${APPID}: upgrading from version $2 (preserving user media and runtime state)..."
+        fi
+        systemctl daemon-reload 2>/dev/null || true
+        systemctl enable "${APPID}.service" 2>/dev/null || true
+        systemctl start "${APPID}.service" 2>/dev/null || true
+        ;;
+    *)
+        ;;
+esac
+
+echo "${APPID} installed successfully."
+exit 0

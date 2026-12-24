@@ -61,8 +61,14 @@ FIRST_FACES = (('NotoSansCJK-Regular.ttc', 'NotoSansCJKsc-Regular.otf', 'Noto Sa
                ('NotoSansCJK-Bold.ttc', 'NotoSansCJKsc-Bold.otf', 'Noto Sans CJK SC'))
 # 引擎在 Linux 上扫的就是这几个目录：它读 /etc/fonts/fonts.conf 的目录列表，我们带的那份（fonts/fonts.conf）
 # 是 Ubuntu 默认的那份在最前面多一项 FIRST_DIR。这个顺序、加上每个目录里文件系统的顺序，就是引擎登记字体的先后
-FONT_DIRS = (FIRST_DIR, '/usr/share/fonts', '/usr/local/share/fonts',
-             os.path.expanduser('~/.local/share/fonts'), os.path.expanduser('~/.fonts'))
+FONT_DIRS = tuple(d for d in (
+    FIRST_DIR,
+    '/usr/share/fonts',
+    '/usr/local/share/fonts',
+    os.environ.get('LUNA_EXTRA_FONT_DIR', '').strip(),
+    os.path.expanduser('~/.local/share/fonts'),
+    os.path.expanduser('~/.fonts'),
+) if d)
 FONT_EXTS = ('.ttf', '.otf', '.ttc', '.otc')
 
 ENGINE_DEFAULT = 'Hanken Grotesk'      # 引擎内嵌的默认字体族（concat-text 的 BUNDLED_FAMILY：只有英文数字，中文退回思源黑体）。

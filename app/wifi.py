@@ -3,6 +3,7 @@ import os
 import platform
 import shutil
 import subprocess
+import tempfile
 import time
 
 
@@ -329,9 +330,12 @@ def ensure_wpa_supplicant(interface=None):
         pass
     except Exception:
         pass
-    conf = '/tmp/wpa_supplicant-%s.conf' % interface
+    tmp_dir = os.environ.get('LUNA_TMP_DIR') or tempfile.gettempdir()
+    os.makedirs(tmp_dir, exist_ok=True)
+    conf = os.path.join(tmp_dir, 'wpa_supplicant-%s.conf' % interface)
+    group_line = 'ctrl_interface_group=0\n' if (hasattr(os, 'geteuid') and os.geteuid() == 0) else ''
     with open(conf, 'w') as f:
-        f.write('ctrl_interface=%s\nctrl_interface_group=0\nupdate_config=1\nap_scan=1\n' % WPA_CTRL)
+        f.write('ctrl_interface=%s\n%supdate_config=1\nap_scan=1\n' % (WPA_CTRL, group_line))
     run(['wpa_supplicant', '-B', '-i', interface, '-c', conf, '-D', 'nl80211,wext'], 5)
     for _ in range(12):
         if run(base + ['status'], 1).returncode == 0:

@@ -1,0 +1,128 @@
+#!/bin/bash
+set -e
+
+APPID="lunasync"
+APP_DIR="/usr/local/${APPID}"
+DATA_DIR="${APP_DIR}/data"
+LOG_DIR="${APP_DIR}/logs"
+STATE_DIR="${STATE_DIR:-${DATA_DIR}/state}"
+TMP_DIR="${LUNA_TMP_DIR:-${DATA_DIR}/tmp}"
+WPA_CTRL_DIR="${LUNA_WPA_CTRL:-${DATA_DIR}/run/wpa_supplicant}"
+CONFIG_PATH="${LUNA_CONFIG:-${DATA_DIR}/config.json}"
+
+mkdir -p "${DATA_DIR}" "${LOG_DIR}" "${STATE_DIR}" "${TMP_DIR}" "${WPA_CTRL_DIR}"
+chmod 700 "${WPA_CTRL_DIR}" 2>/dev/null || true
+
+# Prefer system binaries (with potential hardware acceleration), fall back to bundled static ffmpeg/ffprobe
+export PATH="${PATH}:/usr/local/bin:${APP_DIR}/depends/bin"
+
+# Clean up stale incomplete temp files left by previous runs (§12.9.6)
+rm -f "${TMP_DIR}"/*.part "${TMP_DIR}"/wpa_supplicant-*.conf 2>/dev/null || true
+
+# Resolve shared media download directory provisioned during postinst (or fallback inside data/)
+SHARE_MARKER="${DATA_DIR}/share_path.txt"
+DOWNLOAD_DIR=""
+if [ -f "${SHARE_MARKER}" ]; then
+    CANDIDATE="$(head -n 1 "${SHARE_MARKER}" | tr -d '\r\n')"
+    if [ -n "${CANDIDATE}" ] && [ -d "${CANDIDATE}" ] && [ -w "${CANDIDATE}" ]; then
+        DOWNLOAD_DIR="${CANDIDATE}"
+    fi
+fi
+if [ -z "${DOWNLOAD_DIR}" ]; then
+    for CANDIDATE in "/Volume1/LunaSync" "/Volume1/${APPID}" "${DATA_DIR}/downloads"; do
+        if [ -d "${CANDIDATE}" ] && [ -w "${CANDIDATE}" ]; then
+            DOWNLOAD_DIR="${CANDIDATE}"
+            break
+        fi
+    done
+fi
+if [ -z "${DOWNLOAD_DIR}" ]; then
+    DOWNLOAD_DIR="${DATA_DIR}/downloads"
+    mkdir -p "${DOWNLOAD_DIR}"
+fi
+export DOWNLOAD_DIR
+export STATE_DIR
+export LUNA_TMP_DIR="${TMP_DIR}"
+export TMPDIR="${TMP_DIR}"
+export LUNA_WPA_CTRL="${WPA_CTRL_DIR}"
+export LUNA_CONFIG="${CONFIG_PATH}"
+export LUNA_EXTRA_FONT_DIR="${APP_DIR}/fonts"
+
+# Generate default runtime config.json under data/ if missing (never inside static package tree)
+if [ ! -f "${CONFIG_PATH}" ]; then
+    python3 - "${CONFIG_PATH}" "${DOWNLOAD_DIR}" "${STATE_DIR}" "${WPA_CTRL_DIR}" <<'PY'
+import json, os, sys
+
+cfg_path, dl_dir, st_dir, wpa_ctrl = sys.argv[1:5]
+default_cfg = {
+    "camera_host": "192.168.42.1",
+    "camera_ssid": "YOUR_CAMERA_WIFI",
+    "camera_password": "YOUR_CAMERA_PASSWORD",
+    "camera_client_cidr": "192.168.42.2/24",
+    "wifi_backend": "auto",
+    "wifi_iface": None,
+    "wpa_ctrl": wpa_ctrl,
+    "auto_sync": False,
+    "auto_sync_lrv": True,
+    "auto_sync_interval_sec": 30,
+    "download_dir": dl_dir,
+    "state_dir": st_dir,
+    "web_port": int(os.environ.get("LUNA_WEB_PORT", "8765")),
+    "tls": os.environ.get("LUNA_TLS", "off"),
+}
+with open(cfg_path, "w", encoding="utf-8") as f:
+    json.dump(default_cfg, f, indent=2, ensure_ascii=False)
+os.chmod(cfg_path, 0o600)
+PY
+fi
+
+# Bundle private Python dependencies (Flask + Pillow) alongside system packages
+export PYTHONPATH="${APP_DIR}/app:${APP_DIR}/depends/pylib:${PYTHONPATH:-}"
+
+# Smart wireless controllability probe:
+# Check 1) physical wireless interface exists, 2) iw + wpa_cli + wpa_supplicant exist,
+# 3) host root wpa_supplicant is NOT exclusively locking /run/wpa_supplicant/<iface>,
+# 4) non-root CAP_NET_ADMIN can bring the wireless interface up.
+DETECTED_IFACE=""
+for p in /sys/class/net/*/wireless; do
+    if [ -e "$p" ]; then
+        DETECTED_IFACE="$(basename "$(dirname "$p")")"
+        break
+    fi
+done
+if [ -z "${DETECTED_IFACE}" ]; then
+    for p in /sys/class/net/wlan* /sys/class/net/wl*; do
+        if [ -e "$p" ]; then
+            DETECTED_IFACE="$(basename "$p")"
+            break
+        fi
+    done
+fi
+
+DIRECT_WIFI_OK="0"
+if [ -n "${DETECTED_IFACE}" ] \
+    && command -v iw >/dev/null 2>&1 \
+    && command -v wpa_cli >/dev/null 2>&1 \
+    && command -v wpa_supplicant >/dev/null 2>&1; then
+    if [ -e "/run/wpa_supplicant/${DETECTED_IFACE}" ] && [ ! -w "/run/wpa_supplicant/${DETECTED_IFACE}" ]; then
+        echo "[lunasync] Wireless adapter ${DETECTED_IFACE} is managed by TOS system wpa_supplicant; switching UI to TOS system Wi-Fi guidance."
+    elif ip link set "${DETECTED_IFACE}" up 2>/dev/null; then
+        DIRECT_WIFI_OK="1"
+    else
+        echo "[lunasync] Wireless adapter ${DETECTED_IFACE} cannot be controlled directly without elevated privileges; switching UI to TOS system Wi-Fi guidance."
+    fi
+fi
+
+if [ "${DIRECT_WIFI_OK}" = "1" ]; then
+    echo "[lunasync] Dedicated wireless adapter ${DETECTED_IFACE} ready for direct in-app Wi-Fi management."
+else
+    if [ -z "${LUNA_WIFI_GUIDANCE:-}" ]; then
+        export LUNA_WIFI_GUIDANCE="tos"
+    fi
+    if [ -z "${LUNA_WIFI_BACKEND:-}" ]; then
+        export LUNA_WIFI_BACKEND="none"
+    fi
+    echo "[lunasync] Running in TOS system Wi-Fi / LAN guidance mode (LUNA_WIFI_GUIDANCE=${LUNA_WIFI_GUIDANCE})."
+fi
+
+exec python3 -u "${APP_DIR}/app/web_app.py"

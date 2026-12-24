@@ -1,0 +1,20 @@
+#!/bin/bash
+set -e
+
+APPID="lunasync"
+
+case "$1" in
+    remove|deconfigure)
+        systemctl stop "${APPID}.service" 2>/dev/null || true
+        systemctl disable "${APPID}.service" 2>/dev/null || true
+        pkill -u "${APPID}" 2>/dev/null || true
+        sleep 1
+        ;;
+    upgrade|failed-upgrade)
+        systemctl stop "${APPID}.service" 2>/dev/null || true
+        ;;
+    *)
+        ;;
+esac
+
+exit 0

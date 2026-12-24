@@ -1447,7 +1447,7 @@ var TEXT={
     privacyPolicy:'隐私政策',userAgreement:'用户协议',consentCheck:'我已阅读并同意《隐私政策》和《用户协议》',consentAgree:'同意并进入应用',consentDecline:'不同意并退出',
     consentNote:'同意或拒绝完全自愿；选择“不同意并退出”即停止使用，Wi-Fi 扫描、相机访问和自动同步均保持停用。',consentFailed:'保存同意状态失败，请重试',
     legalEntry:'隐私与协议',legalViewer:'隐私政策与用户协议',
-    wifiHintTitle:'在本机连接相机 Wi-Fi',wifiHintBody:'本应用不管理 Wi-Fi。请在 UGOS Pro 系统的 Wi-Fi 管理界面连接相机热点；连接成功后，本应用会自动检测相机并开始同步。',
+    wifiHintTitle:'在本机连接相机 Wi-Fi',wifiHintBody:'本应用不管理 Wi-Fi。请在 UGOS Pro 系统的 Wi-Fi 管理界面连接相机热点；连接成功后，本应用会自动检测相机并开始同步。',wifiHintBodyTos:'当前未检测到空闲无线网卡或网卡正由系统管理。请在铁威马 TOS 系统「控制面板 → 网络 → 无线网络」中连接相机热点（或将相机接入同一局域网）；连接成功后，本应用会自动检测相机并开始同步。',
     hintCamOnline:'相机已就绪，可浏览与同步',hintCamOffline:'相机不可达：请确认相机已开机，且已在本机连接相机 Wi-Fi',
     playLive:'播放动态照片',viewStill:'查看静态照片',livePhoto:'Live',panoHint:'按住拖动环视 · 滚轮缩放视角',
     aiSettings:'AI 设置',aiEnLbl:'启用 AI 搜索（用自然语言描述要找的照片和视频）',
@@ -1499,7 +1499,7 @@ var TEXT={
     privacyPolicy:'Privacy Policy',userAgreement:'User Agreement',consentCheck:'I have read and agree to the Privacy Policy and User Agreement',consentAgree:'Agree and continue',consentDecline:'Decline and exit',
     consentNote:'Consent is voluntary. Choosing "Decline and exit" stops here; Wi-Fi scanning, camera access, and auto sync remain disabled.',consentFailed:'Failed to save consent. Please try again.',
     legalEntry:'Privacy & Terms',legalViewer:'Privacy Policy & User Agreement',
-    wifiHintTitle:'Connect the camera Wi-Fi on this device',wifiHintBody:'This app does not manage Wi-Fi. Connect to the camera hotspot in UGOS Pro Wi-Fi settings; once connected, the app detects the camera automatically and starts syncing.',
+    wifiHintTitle:'Connect the camera Wi-Fi on this device',wifiHintBody:'This app does not manage Wi-Fi. Connect to the camera hotspot in UGOS Pro Wi-Fi settings; once connected, the app detects the camera automatically and starts syncing.',wifiHintBodyTos:'No dedicated wireless adapter is available for direct app control. Connect to the camera hotspot in TerraMaster TOS Control Panel → Network → Wireless (or join the same LAN); once connected, this app detects the camera automatically and starts syncing.',
     hintCamOnline:'Camera reachable — browsing and syncing are available',hintCamOffline:'Camera unreachable — make sure the camera is on and this device is connected to its Wi-Fi',
     playLive:'Play Live Photo',viewStill:'View still photo',livePhoto:'Live',panoHint:'Drag to look around · Scroll to zoom',
     aiSettings:'AI settings',aiEnLbl:'Enable AI search (describe the photos or videos you want in plain language)',
@@ -1667,13 +1667,15 @@ function revealImg(im){
 }
 var _guidedShown=null;
 function applyConsentWifiText(){
-  var guided=STATE.wifi_guidance==='ugos';
+  var g=STATE.wifi_guidance||'';
+  var guided=(g==='ugos'||g==='tos');
   var el=$('consentWifi');if(el)el.textContent=tr(guided?'consentWifiStore':'consentWifi');
 }
 function applyWifiGuidance(){
-  var guided=STATE.wifi_guidance==='ugos';
-  if(_guidedShown!==guided){_guidedShown=guided;$('wifiHint').style.display=guided?'block':'none';$('wifiControls').style.display=guided?'none':'block';$('wifiPill').style.display=guided?'none':'';applyConsentWifiText()}
-  if(guided){$('wifiHintTitle').textContent=tr('wifiHintTitle');$('wifiHintBody').textContent=tr('wifiHintBody');var online=!!STATE.connected,d=$('wifiHintDot');d.className=online?'ok':'bad';$('wifiHintStatus').textContent=tr(online?'hintCamOnline':'hintCamOffline')}
+  var g=STATE.wifi_guidance||'';
+  var guided=(g==='ugos'||g==='tos');
+  if(_guidedShown!==g){_guidedShown=g;$('wifiHint').style.display=guided?'block':'none';$('wifiControls').style.display=guided?'none':'block';$('wifiPill').style.display=guided?'none':'';applyConsentWifiText()}
+  if(guided){$('wifiHintTitle').textContent=tr('wifiHintTitle');$('wifiHintBody').textContent=tr(g==='tos'?'wifiHintBodyTos':'wifiHintBody');var online=!!STATE.connected,d=$('wifiHintDot');d.className=online?'ok':'bad';$('wifiHintStatus').textContent=tr(online?'hintCamOnline':'hintCamOffline')}
 }
 function applyLang(){
   document.documentElement.lang=LANG==='zh'?'zh-CN':'en';document.title='Luna Sync '+tr('legalViewer');$('bLang').textContent=LANG==='zh'?'EN':'中文';$('bLogout').textContent=tr('logout');

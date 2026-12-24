@@ -170,6 +170,15 @@ HSTS。明文 HTTP 不再提供服务；确需关闭请设置 `LUNA_TLS=off`（�
 此时首次引导设置不可用。忘记密码时，删除 `state/settings.json` 中的 `web_password`
 字段并重启应用即可重新引导设置。
 
+## TerraMaster TOS 7 原生应用（`.deb`）
+
+本项目已原生适配铁威马 **TOS 7** 双架构（`x86_64` / `aarch64`）单包 `.deb` 规范，源码与构建配置位于 `packaging/tos/`：
+
+- **构建命令**：`python3 packaging/tos/build_tos_deb.py`（产物输出至 `dist/tos/lunasync_x86_64.deb` 与 `dist/tos/lunasync_aarch64.deb`）
+- **最小权限与无线网卡接管**：以平台托管的专属非 root 用户 `lunasync` 运行 `systemd` 服务，通过 `AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW` 实现无特权无线网卡扫描与 `wpa_supplicant` 热点连接；无无线网卡机型自动平滑回退至局域网 IP 模式（`wifi_backend=none`）。
+- **TNAS 共享文件夹集成**：安装时自动关联 `LunaSync` 共享文件夹存放相机照片与视频，升级与卸载均完整保留用户媒体资产。
+- **TOS 7 权限声明（§10.8）与运行时文件清单（§12.9.6）**：完整表格详见 `packaging/tos/README.md`。
+
 ## 更新日志
 
 ### v1.3.0

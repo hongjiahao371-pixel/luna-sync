@@ -1,0 +1,42 @@
+[Unit]
+Description=Luna Sync Camera Wireless Media Sync Service
+After=network.target
+StartLimitBurst=3
+StartLimitIntervalSec=60
+
+[Service]
+Type=simple
+User=lunasync
+Group=lunasync
+WorkingDirectory=/usr/local/lunasync
+ExecStart=/usr/local/lunasync/bin/lunasync
+EnvironmentFile=/usr/local/lunasync/lunasync.env
+TimeoutStartSec=30
+TimeoutStopSec=10
+
+# Fine-grained network management capabilities for wireless adapter scan/connect without root
+AmbientCapabilities=CAP_NET_ADMIN CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_NET_RAW
+
+# Mandatory TOS 7 security hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+# Writable runtime directories on data volume
+ReadWritePaths=/usr/local/lunasync/data /usr/local/lunasync/logs
+
+# Resource boundaries
+MemoryMax=1024M
+CPUQuota=200%
+LimitNOFILE=65536
+LimitNPROC=256
+
+[Install]
+WantedBy=multi-user.target

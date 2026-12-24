@@ -184,7 +184,7 @@ document.getElementById('form').onsubmit=function(e){
   }).catch(function(){err.textContent=t('failed');err.style.display='block'});
 };
 fetch('/api/auth-state').then(function(r){return r.json()}).then(function(d){
-  WIFI_GUIDED=d.wifi_guidance==='ugos';
+  WIFI_GUIDED=(d.wifi_guidance==='ugos'||d.wifi_guidance==='tos');
   applyWifiLine();
 }).catch(function(){});
 fetch('/api/privacy').then(function(r){return r.json()}).then(function(d){
