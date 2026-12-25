@@ -14,6 +14,12 @@ chmod 644 "${APP_DIR}/${APPID}.lang" 2>/dev/null || true
 chmod 644 "${APP_DIR}/images/icons/${APPID}.svg" 2>/dev/null || true
 chmod 755 "${APP_DIR}/bin/${APPID}" 2>/dev/null || true
 
+# Decompress webui.bz2 archive into site/ per TOS 7 WebUI template convention
+if [ -f "${APP_DIR}/webui.bz2" ]; then
+    mkdir -p "${APP_DIR}/site" 2>/dev/null || true
+    (cd "${APP_DIR}/site" && tar -xjf "${APP_DIR}/webui.bz2" 2>/dev/null) || true
+fi
+
 # Provision or locate TNAS shared folder for persistent camera media (§10.6)
 SHARE_PATH=""
 if command -v ter_share_add >/dev/null 2>&1; then

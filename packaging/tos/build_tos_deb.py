@@ -309,6 +309,20 @@ def build_tar_gz(entries: list[tuple[str, bytes | None, int]], mtime: int) -> by
     return gz_buf.getvalue()
 
 
+def build_webui_bz2(webui_dir: pathlib.Path, mtime: int) -> bytes:
+    """Create deterministic bzip2-compressed tar archive webui.bz2 required by TOSAppSelfTestingTool [F22]."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:bz2") as tf:
+        add_tar_dir(tf, ".", mtime)
+        for p in sorted(webui_dir.rglob("*")):
+            if p.is_dir():
+                continue
+            rel = "./" + p.relative_to(webui_dir).as_posix()
+            raw = normalize_lf_no_bom(p.read_bytes()) if p.suffix.lower() in TEXT_EXTENSIONS else p.read_bytes()
+            add_tar_bytes(tf, rel, raw, 0o644, mtime)
+    return buf.getvalue()
+
+
 def pack_ar_archive(members: list[tuple[str, bytes, int]], mtime: int) -> bytes:
     """Assemble a standard Debian AR archive (`!<arch>\\n`)."""
     out = io.BytesIO()
@@ -376,6 +390,9 @@ def build_platform_deb(
 
     svc_bytes = normalize_lf_no_bom((tos_dir / "init.d" / f"{APPID}.service").read_bytes())
     data_entries.append((f"./usr/local/{APPID}/init.d/{APPID}.service", svc_bytes, 0o644))
+
+    webui_bz2_bytes = build_webui_bz2(tos_dir / "webui", mtime)
+    data_entries.append((f"./usr/local/{APPID}/webui.bz2", webui_bz2_bytes, 0o644))
 
     # Legal & license notices inside package (§16.2 Compliance)
     for doc_name in ("LICENSE", "PRIVACY.md", "TERMS.md", "THIRD-PARTY-NOTICES.md"):
@@ -572,8 +589,9 @@ def validate_tos_deb(deb_path: pathlib.Path, expected_platform: str) -> list[str
     req_svg = f"usr/local/{APPID}/images/icons/{APPID}.svg"
     req_svc = f"usr/local/{APPID}/init.d/{APPID}.service"
     req_bin = f"usr/local/{APPID}/bin/{APPID}"
+    req_webui = f"usr/local/{APPID}/webui.bz2"
 
-    for rpath in (req_cfg, req_lang, req_svg, req_svc, req_bin):
+    for rpath in (req_cfg, req_lang, req_svg, req_svc, req_bin, req_webui):
         if rpath not in data_files:
             errors.append(f"[missing_required_files] Missing required entry: {rpath}")
 
