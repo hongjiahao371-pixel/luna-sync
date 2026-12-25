@@ -49,8 +49,8 @@ jobs:
         run: |
           sudo useradd -r -m -d /usr/local/lunasync -s /usr/sbin/nologin lunasync || true
           sudo dpkg -i dist/tos/lunasync_x86_64.deb || true
-          /usr/local/lunasync/depends/bin/ffmpeg -version | head -n 2
-          /usr/local/lunasync/depends/bin/ffprobe -version | head -n 2
+          sudo -u lunasync /usr/local/lunasync/depends/bin/ffmpeg -version | head -n 2
+          sudo -u lunasync /usr/local/lunasync/depends/bin/ffprobe -version | head -n 2
           # Verify WebUI boots cleanly without wireless hardware and activates wifi_guidance=tos
           sudo -u lunasync LUNA_WEB_PORT=18765 bash -c '
             /usr/local/lunasync/bin/lunasync >/tmp/lunasync-smoke.log 2>&1 &

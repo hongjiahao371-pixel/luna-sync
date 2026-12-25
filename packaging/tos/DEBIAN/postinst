@@ -8,11 +8,12 @@ LOG_DIR="${APP_DIR}/logs"
 
 mkdir -p "${DATA_DIR}" "${DATA_DIR}/state" "${DATA_DIR}/tmp" "${DATA_DIR}/downloads" "${DATA_DIR}/run/wpa_supplicant" "${LOG_DIR}" 2>/dev/null || true
 
-# Ensure metadata permissions conform to TOS 7 specification
+# Ensure metadata permissions conform to TOS 7 specification (§10.4)
+chmod 755 "${APP_DIR}" "${APP_DIR}/bin" "${APP_DIR}/bin/${APPID}" 2>/dev/null || true
+chmod 755 "${APP_DIR}/depends/bin/ffmpeg" "${APP_DIR}/depends/bin/ffprobe" 2>/dev/null || true
 chmod 644 "${APP_DIR}/config.ini" 2>/dev/null || true
 chmod 644 "${APP_DIR}/${APPID}.lang" 2>/dev/null || true
 chmod 644 "${APP_DIR}/images/icons/${APPID}.svg" 2>/dev/null || true
-chmod 755 "${APP_DIR}/bin/${APPID}" 2>/dev/null || true
 
 # Decompress webui.bz2 archive into site/ per TOS 7 WebUI template convention
 if [ -f "${APP_DIR}/webui.bz2" ]; then
