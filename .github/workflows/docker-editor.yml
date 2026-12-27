@@ -8,6 +8,7 @@ on:
       - entrypoint.sh
       - app/**
       - docker/**
+      - docker-compose*.yml
       - fonts/**
       - tools/docker_editor_smoke.py
       - tools/docker_ai_smoke.py
@@ -30,6 +31,11 @@ jobs:
           persist-credentials: false
       - name: Build for the native architecture
         run: docker build -t luna-sync:editor-test .
+      - name: Validate optional Intel graphics with both Docker deployments
+        run: |
+          for base in docker-compose.yml docker-compose.hub.yml; do
+            docker compose -f "$base" -f docker-compose.intel.yml --profile intel-test config --quiet
+          done
       - name: Open the editor, preview Chinese text and export offline
         run: docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_editor_smoke.py
       - name: Seed models, transcribe speech and export with portrait cut-out offline

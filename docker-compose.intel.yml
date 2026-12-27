@@ -1,0 +1,25 @@
+# 仅叠加到 Intel 核显的 Linux x64 部署。先按 README 运行 intel-test。
+x-intel: &intel
+  devices:
+    - /dev/dri/renderD128:/dev/dri/renderD128:rw
+  environment: &intel-env
+    # Vulkan 合成仍然可用。Concat 0.2.9 的 QSV 导出可能截短片尾音频。
+    CONCAT_HARDWARE_ENCODE: "0"
+    CONCAT_LOG: info
+
+services:
+  luna-sync:
+    <<: *intel
+
+  # 显式 run 才执行。自测与主服务共享核显配置，不挂载用户数据。
+  intel-test:
+    <<: *intel
+    profiles: ["intel-test"]
+    image: ${LUNA_INTEL_TEST_IMAGE:-jvsheng/luna-sync:latest}
+    network_mode: none
+    entrypoint: ["python3", "-B", "-u", "-"]
+    cpus: 3
+    mem_limit: 3500m
+    environment:
+      <<: *intel-env
+      LUNA_REQUIRE_INTEL: "1"

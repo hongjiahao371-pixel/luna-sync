@@ -113,7 +113,34 @@ def smoke(root):
             if session['engine']:
                 session['engine'].close()
 
+    if os.environ.get('LUNA_REQUIRE_INTEL') == '1':
+        check_intel_exports(Path(web_app.EDITOR_ROOT, 'engine.log'))
+
+
+def check_intel_exports(log_path):
+    """临时工程只做两次串行导出，分别核对每次合成和编码使用的设备。"""
+    lines = [line for line in log_path.read_text(encoding='utf-8', errors='replace').splitlines()
+             if 'export: drawing on' in line or 'export: encoding with' in line]
+    for line in lines:
+        print(line)
+    if len(lines) != 4:
+        raise RuntimeError(f'两次导出应有 4 条合成和编码记录，实际有 {len(lines)} 条')
+    jobs = set()
+    for drawing, encoding in zip(lines[::2], lines[1::2]):
+        job = drawing.partition('[export ')[2].partition(']')[0]
+        if not job or job in jobs:
+            raise RuntimeError('导出任务号缺失或重复')
+        jobs.add(job)
+        gpu = drawing.partition('export: drawing on ')[2]
+        if not (gpu.startswith(('Intel(R) ', 'Intel ')) and gpu.endswith(' (IntegratedGpu, Vulkan)')):
+            raise RuntimeError(f'{job} 未确认使用 Intel 核显进行 Vulkan 合成')
+        if not encoding.endswith('export: encoding with libopenh264 (software)'):
+            raise RuntimeError(f'{job} 未确认使用 libopenh264 软件编码')
+    print('Intel Vulkan compositing OK')
+
 
 if __name__ == '__main__':
+    if os.environ.get('LUNA_REQUIRE_INTEL') == '1' and os.environ.get('CONCAT_HARDWARE_ENCODE') != '0':
+        raise SystemExit('Intel 合成自测需要 CONCAT_HARDWARE_ENCODE=0')
     with tempfile.TemporaryDirectory() as directory:
         smoke(Path(directory))

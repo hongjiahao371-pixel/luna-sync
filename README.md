@@ -121,6 +121,76 @@ Docker Hub 和 GHCR 的 Linux 镜像（amd64、arm64）内置
 打开「剪辑工作台」新建工程，添加标题后即可在字体下拉框中选择霞鹜文楷、思源黑体等字体。
 常规剪辑、预览和导出可以离线使用。没有独立显卡的设备也能导出，速度取决于 CPU 性能。
 
+### Intel 核显加速导出（可选，Linux x64）
+
+已在绿联 DXP6800 Pro（i5-1235U、Iris Xe、i915）验证。剪辑工作台用 Vulkan 合成画面，
+H.264 仍用 CPU 编码。实测 Concat 0.2.9 开启 Quick Sync（QSV）后，样片末尾丢失约
+25 毫秒音频，因此附加配置用 `CONCAT_HARDWARE_ENCODE=0` 关闭 Concat 的所有硬件编码器。
+无需安装或挂载 Intel 媒体库。此配置仅供 Docker 自部署使用，商店包无需操作。
+
+**1. 检查设备和镜像**
+
+在 NAS 原部署目录操作，使用 Docker Compose v2 或更高版本。单独下载部署文件的用户需补齐
+[docker-compose.intel.yml](docker-compose.intel.yml) 和
+[tools/docker_editor_smoke.py](tools/docker_editor_smoke.py)，保持目录结构。
+
+```bash
+uname -m
+ls -l /dev/dri/renderD128
+cat /sys/class/drm/renderD128/device/vendor
+readlink -f /sys/class/drm/renderD128/device/driver
+```
+
+确认架构是 `x86_64`，渲染节点属于 Intel 核显（厂商 ID `0x8086`，实测驱动为 `i915`）。
+节点缺失或属于其他显卡时，请保留原配置。加速仅需读写该节点，无需为此开启特权模式。
+仓库的自部署示例因 Wi-Fi 管理已使用特权模式，原容器可能已能使用核显，可先按第 3 步查日志。
+
+下文使用 Docker Hub 镜像。首次安装先执行 `docker compose -f docker-compose.hub.yml pull luna-sync`。
+自测和启用都使用已有镜像。使用 GHCR 或本地构建时，先拉取或构建镜像，将下文的
+`docker-compose.hub.yml` 换成自己的基础文件，并设置自测镜像与 `luna-sync` 服务一致，
+例如 `export LUNA_INTEL_TEST_IMAGE=ghcr.io/hongjiahao371-pixel/luna-sync:latest`
+或 `export LUNA_INTEL_TEST_IMAGE=luna-sync:latest`。该变量只影响自测。
+
+**2. 先做离线自测**
+
+测试容器用合成素材检查中文字体、两次 H.264 导出和剪辑切点。它不联网、不挂载现有工程，
+也不需要停掉原服务。
+
+```bash
+docker compose -f docker-compose.hub.yml -f docker-compose.intel.yml \
+  run --rm -T --no-deps --pull never intel-test < tools/docker_editor_smoke.py
+```
+
+成功退出并显示 `Intel Vulkan compositing OK` 后再启用。若报权限错误，请检查容器是否能读写
+渲染节点。看到 `llvmpipe` 表示回退到了 CPU 合成，请保留原配置并检查宿主机驱动。
+
+**3. 启用并确认**
+
+等当前任务结束后重建服务。保留原项目名、其他 Compose 文件、配置和数据挂载，
+在原命令最后一个 `-f` 参数后追加 `-f docker-compose.intel.yml`。更新时也要带上这个文件。
+
+```bash
+docker compose -f docker-compose.hub.yml -f docker-compose.intel.yml \
+  up -d --no-build --pull never luna-sync
+```
+
+在工作台完成一次 H.264 导出后，检查这次导出的日志。自定义状态目录时请替换 `./state`。
+
+```bash
+grep -E 'export: (drawing on|encoding with)' ./state/editor/engine.log | tail -2
+```
+
+合成行应同时出现 `Intel` 和 `(IntegratedGpu, Vulkan)`，编码行应显示 `libopenh264 (software)`。
+固件或镜像升级后请重新自测。
+
+**4. 恢复原配置**
+
+去掉 Intel 附加文件，用原来的部署参数重建服务即可。无需删除素材或工程。
+
+```bash
+docker compose -f docker-compose.hub.yml up -d --no-build --pull never --force-recreate luna-sync
+```
+
 ### 离线字幕和人像抠像
 
 - 选择带人声的视频片段，模型选 `base`，点击「AI 语音转字幕」。镜像内置 faster-whisper 和多语言
