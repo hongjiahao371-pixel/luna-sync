@@ -69,7 +69,7 @@ def check_editor(root, server):
     assert models['cutout']['state'] == 'ready', models
     check_matting(root / 'state/cutout-models/rvm-mobilenetv3.onnx')
 
-    # Ubuntu 的 FFmpeg 自带 flite。红色空景不含人物，抠像导出后应露出绿色时间轴背景。
+    # Ubuntu 的 FFmpeg 自带 flite。在红色空景上生成语音，不需要挂载个人素材。
     source = root / 'media/speech.mp4'
     subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=320x180:r=30:d=8',
                     '-f', 'lavfi', '-i', "flite=text='Hello world. This is a test of speech recognition.':voice=slt",
@@ -87,15 +87,27 @@ def check_editor(root, server):
     view = api('editor/cutout', {'clipId': clip['id'], 'on': True})
     video = next(c for c in view['clips'] if c['id'] == clip['id'])
     assert video['cutout']['subject'] == 'person', video
+    # Concat 遇到无人空景会保留原画。在正中补一笔保留前景，验证模型缓存和最终合成。
+    api('editor/cmd', {'op': 'addCutoutStroke', 'clipId': clip['id'],
+                       'stroke': {'tool': 'brush', 'size': 0.25, 'points': [[0.5, 0.5]]}})
     api('editor/export', {'codec': 'h264', 'height': 240})
     output = root / 'media' / wait_for('export')['output']
-    # 测中间区域，避开字幕。只验证导出管线，不能由空景判断实际人物边缘质量。
-    pixel = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output), '-frames:v', '1',
-                                     '-vf', 'crop=80:80,scale=1:1:flags=area', '-pix_fmt', 'rgb24',
-                                     '-f', 'rawvideo', '-'], timeout=30)
-    red, green, blue = pixel
-    assert green > 150 and max(red, blue) < 100, tuple(pixel)
-    print('Cut-out export background RGB:', tuple(pixel))
+    # 确认引擎实际调用了 RVM，避免误用内置的低精度后备模型。
+    model, = root.glob('state/editor/projects/*/cache/masks/*-person/model')
+    masks = list(model.parent.glob('*.png'))
+    print('Cut-out model and mask count:', model.read_text().strip(), len(masks))
+    assert model.read_text().strip() == 'rvm-mobilenetv3' and len(masks) > 1
+
+    def sample(crop):
+        pixel = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output), '-frames:v', '1',
+                                         '-vf', f'crop={crop},scale=1:1:flags=area', '-pix_fmt', 'rgb24',
+                                         '-f', 'rawvideo', '-'], timeout=30)
+        return tuple(pixel)
+
+    center, corner = sample('20:20'), sample('20:20:48:28')
+    print('Cut-out export foreground / background RGB:', center, corner)
+    assert center[0] > 150 and max(center[1:]) < 100, center
+    assert corner[1] > 150 and max(corner[0], corner[2]) < 100, corner
     api('editor/close', {})
 
 
