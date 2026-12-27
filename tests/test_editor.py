@@ -877,6 +877,25 @@ class EditorApiContractTests(unittest.TestCase):
         item = [a for name, a in eng.calls if name == 'edit_apply'][-1]['command']['item']
         self.assertAlmostEqual(item['duration'] * 30, 225, places=6)
 
+    def test_offline_cutout_creates_engine_data_dir_before_first_status_query(self):
+        from pathlib import Path
+        from unittest import mock
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root, 'empty-home/.local/share/app.concat')
+            image = Path(root, 'model.onnx')
+            image.write_bytes(b'fake model')
+            info = {'json': {'dirs': {'data': str(data)}}}
+            meta = {'size': image.stat().st_size, 'sha256': hashlib.sha256(image.read_bytes()).hexdigest()}
+            with mock.patch.object(self.wa, 'STATE_DIR', root), \
+                    mock.patch.object(self.wa, 'CUTOUT_BUNDLED', str(image)), \
+                    mock.patch.dict(self.wa.CUTOUT_MODEL, meta), \
+                    mock.patch.object(self.wa, '_eng', return_value=info):
+                self.assertTrue(self.wa._cutout_link(None))
+                linked = data / 'cutout-models' / self.wa.CUTOUT_MODEL['file']
+                self.assertEqual(linked.read_bytes(), image.read_bytes())
+                self.assertTrue(self.wa._cutout_link(None))
+
     def test_cutout_cannot_be_enabled_without_model(self):
         self._attach(_doc([_clip('c1', 'video', 0, 4)]))
         resp = self.client.post('/api/editor/cutout', json={'clipId': 'c1', 'on': True})

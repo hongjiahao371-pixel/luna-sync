@@ -5609,8 +5609,15 @@ def _cutout_seed():
     """镜像里预置了模型就直接放进状态目录。国内 NAS 直连 GitHub 多半拉不动（实测下到
     62% 就卡死），只靠首次使用时下载，这个功能对大多数用户等于没有。"""
     dst = _cutout_model_file()
-    if os.path.isfile(dst) or not os.path.isfile(CUTOUT_BUNDLED):
+    if not os.path.isfile(CUTOUT_BUNDLED) or _cutout_model_ready():
         return
+    with cutout_lk:
+        if CUTOUT_TASK['state'] == 'downloading' or _cutout_model_ready():
+            return
+        _copy_bundled_cutout(dst)
+
+
+def _copy_bundled_cutout(dst):
     try:
         if os.path.getsize(CUTOUT_BUNDLED) != CUTOUT_MODEL['size'] or \
                 _sha256_file(CUTOUT_BUNDLED) != CUTOUT_MODEL['sha256']:
@@ -5626,6 +5633,8 @@ def _cutout_seed():
 def _cutout_link(eng):
     """让引擎能找到模型：引擎在 <数据目录>/cutout-models/ 下找，而数据目录在容器
     可写层里（应用升级即丢），所以模型本体放状态目录，这里把引擎那一侧接过去。"""
+    # 也支持直接打开已有抠像工程，此时浏览器可能尚未请求模型状态。
+    _cutout_seed()
     ready = _cutout_model_ready()
     try:
         data_dir = ((_eng(eng, 'concat_version', {}, 30).get('json') or {}).get('dirs') or {}).get('data') or ''
@@ -5647,6 +5656,8 @@ def _cutout_link(eng):
                 shutil.copy2(_cutout_model_file(), os.path.join(eng_dir, CUTOUT_MODEL['file']))
                 return True
             os.rmdir(eng_dir)
+        # 无桌面环境的新容器里，concat_version 返回的目录还未创建。
+        os.makedirs(data_dir, exist_ok=True)
         os.symlink(mine, eng_dir)
         return True
     except Exception as e:
@@ -5760,6 +5771,7 @@ def api_editor_cutout_status():
 
 @app.route('/api/editor/cutout/prepare', methods=['POST'])
 def api_editor_cutout_prepare():
+    _cutout_seed()
     if not _cutout_model_ready():
         with cutout_lk:
             busy = CUTOUT_TASK['state'] == 'downloading'
