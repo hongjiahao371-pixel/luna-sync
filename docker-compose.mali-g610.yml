@@ -1,0 +1,53 @@
+# 仅适用绿联 DH4300 Plus 的 Mali-G610 g24p0 驱动。先运行 README 中的独立自测。
+# 叠加在原 Compose 上。不要映射整个 /dev 或宿主机的系统库目录。
+x-mali: &mali
+  devices:
+    - /dev/mali0:/dev/mali0:rw
+  volumes:
+    - type: bind
+      source: /usr/lib/aarch64-linux-gnu/libmali-valhall-g610-g24p0-x11-wayland-gbm.so
+      target: /usr/lib/aarch64-linux-gnu/libmali.so.1
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /usr/lib/aarch64-linux-gnu/libmali-hook.so.1
+      target: /usr/lib/aarch64-linux-gnu/libmali-hook.so.1
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /usr/lib/aarch64-linux-gnu/mali/libMaliVulkan.so.1
+      target: /usr/lib/aarch64-linux-gnu/libMaliVulkan.so.1
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /usr/lib/aarch64-linux-gnu/libxcb-dri2.so.0
+      target: /usr/lib/aarch64-linux-gnu/libxcb-dri2.so.0
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: /usr/lib/aarch64-linux-gnu/libwayland-server.so.0
+      target: /usr/lib/aarch64-linux-gnu/libwayland-server.so.0
+      read_only: true
+      bind: {create_host_path: false}
+    - type: bind
+      source: ./docker/mali-g610.json
+      target: /usr/share/vulkan/icd.d/mali.json
+      read_only: true
+      bind: {create_host_path: false}
+
+services:
+  luna-sync:
+    <<: *mali
+
+  # 显式 run 才执行，使用同一组挂载，不接触用户数据或网络。
+  mali-test:
+    <<: *mali
+    profiles: ["mali-test"]
+    image: ${LUNA_MALI_TEST_IMAGE:-jvsheng/luna-sync:latest}
+    network_mode: none
+    entrypoint: ["python3", "-B", "-u", "-"]
+    cpus: 4
+    mem_limit: 2300m
+    environment:
+      CONCAT_LOG: info
+      LUNA_REQUIRE_MALI: "1"
