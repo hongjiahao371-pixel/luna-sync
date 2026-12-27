@@ -27,6 +27,16 @@ def smoke(root):
             raise RuntimeError(f'{path} HTTP {response.status_code}: {response.data[:500]!r}')
         return result
 
+    def export():
+        api('/api/editor/export', {'codec': 'h264', 'height': 240})
+        deadline = time.monotonic() + 120
+        while (status := api('/api/editor/export/status'))['running']:
+            if time.monotonic() > deadline:
+                raise TimeoutError(status)
+            time.sleep(0.5)
+        assert status['phase'] == 'done', status
+        return Path(web_app.DLDIR) / status['output']
+
     password = secrets.token_hex(16)
     api('/api/privacy', {'accepted': True})
     api('/api/auth/setup', {'password': password, 'confirm': password})
@@ -64,14 +74,7 @@ def smoke(root):
         assert before != after, 'font change had no effect on the rendered frame'
         print('Noto Sans CJK SC and LXGW WenKai produced different title previews')
 
-        api('/api/editor/export', {'codec': 'h264', 'height': 240})
-        deadline = time.monotonic() + 120
-        while (status := api('/api/editor/export/status'))['running']:
-            if time.monotonic() > deadline:
-                raise TimeoutError(status)
-            time.sleep(0.5)
-        assert status['phase'] == 'done', status
-        output = Path(web_app.DLDIR) / status['output']
+        output = export()
         codec = subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
                                          '-show_entries', 'stream=codec_name', '-of', 'csv=p=0',
                                          str(output)], text=True, timeout=30).strip()
@@ -80,6 +83,28 @@ def smoke(root):
                                          '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], timeout=30)
         assert frame and max(frame) - min(frame) > 128, 'empty exported title'
         print(f'Preview and H.264 export OK ({output.stat().st_size} bytes)')
+        # 音轨多出 32、54 和 11 ms。前两段须收短到最后一个画面，最后一段保留原时长。
+        api('/api/editor/session', {'action': 'new', 'name': 'timing'})
+        media = []
+        for color, duration in [('white', 2.032), ('yellow', 2.054), ('cyan', 2.011)]:
+            path = Path(web_app.DLDIR) / f'{color}.mp4'
+            subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', f'color={color}:s=320x180:r=30:d=2',
+                            '-f', 'lavfi', '-i', f'anullsrc=r=48000:cl=mono:d={duration}',
+                            '-c:v', 'libx264', '-c:a', 'aac', str(path)], check=True, timeout=30)
+            media.append(path.name)
+        view = api('/api/editor/cmd', {'op': 'importClips', 'paths': media})
+        spans = [c['duration'] for c in view['clips'] if c['kind'] == 'video']
+        assert len(spans) == 3 and spans[:2] == [2, 2] and 2 < spans[2] < 2 + 1/60, spans
+        # 每帧缩成一个平均色块，检查切点两侧和片尾，黑帧、错帧都会使测试失败。
+        pixels = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(export()),
+                                          '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24',
+                                          '-f', 'rawvideo', '-'], timeout=60)
+        frames = list(zip(pixels[::3], pixels[1::3], pixels[2::3]))
+        assert len(frames) == 180, len(frames)
+        assert all(min(f) > 180 for f in frames[:60])
+        assert all(min(f[:2]) > 180 and f[2] < 50 for f in frames[60:120])
+        assert all(f[0] < 50 and min(f[1:]) > 180 for f in frames[120:])
+        print('180 frames, two clean cuts and no black frames')
     except Exception:
         print(web_app._engine_error_tail())
         raise

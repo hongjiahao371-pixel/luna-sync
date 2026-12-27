@@ -123,16 +123,16 @@ Docker Hub 和 GHCR 的 Linux 镜像（amd64、arm64）内置
 
 ### 离线字幕和人像抠像
 
-- 选择带人声的视频片段，使用 AI 字幕，模型选 `base`。镜像内置 faster-whisper 和多语言
+- 选择带人声的视频片段，模型选 `base`，点击「AI 语音转字幕」。镜像内置 faster-whisper 和多语言
   Whisper base，直接在本机 CPU 上转写。字幕会添加到时间轴，可继续编辑。
-- 在视频片段上启用「人像抠像」即可使用内置的 RobustVideoMatting 模型。第一次打开时，
-  应用会把约 15 MB 的模型写入状态目录，请确保 `/state` 可写。预览和导出的耗时取决于 CPU 和片段长度。
+- 选择视频片段后点击「AI 抠像」。内置的 RobustVideoMatting 模型会在导出时去掉人物背景，
+  预览仍显示原画面。第一次使用时，
+  应用会把约 15 MB 的模型写入状态目录，请确保 `/state` 可写。
 - 以上两项无需云端 API 密钥，断网也能使用。可选的 `tiny`、`small` 语音模型首次使用需要联网下载，
   缓存放在状态目录的 `whisper-models/` 中。默认下载端点为 `https://hf-mirror.com`，可以用
   环境变量 `HF_ENDPOINT` 更改。媒体库的 AI 语义搜索需要单独配置服务。
 
 ### 从旧镜像升级
-
 
 旧容器需要用新镜像重建。使用仓库提供的 Docker Hub 配置时，在原部署目录执行以下命令，
 保留已有的 `config.json`、`downloads/` 和 `state/` 挂载。
@@ -153,7 +153,8 @@ GitHub Releases、PyPI 和 Hugging Face。构建会校验引擎、Python 依赖�
 如果需要从兼容镜像下载 Whisper 权重，可在构建时传入
 `--build-arg WHISPER_MODEL_ORIGIN=https://hf-mirror.com`，文件校验保持不变。
 
-在源码目录中可运行以下离线测试。它会在临时容器中新建工程、预览中文标题、导出并解码 H.264 短片，
+在源码目录中可运行以下离线测试。第一项测试在临时容器中预览中文标题，切换字体，导出并解码
+H.264 短片，逐帧检查多段视频的衔接。
 第二项测试用合成语音生成字幕、运行抠像模型并检查导出后的背景色。两项测试都无需挂载自己的素材或配置。
 
 ```bash
