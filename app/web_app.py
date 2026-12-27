@@ -5,6 +5,7 @@ import hashlib, hmac, re, secrets, ssl, datetime, shutil, zipfile, base64, tempf
 os.environ.setdefault('HF_ENDPOINT', 'https://hf-mirror.com')
 import luna_client
 import urllib.request, urllib.error
+from importlib.util import find_spec
 from flask import Flask, jsonify, request, render_template, send_file, Response, abort, redirect
 from werkzeug.exceptions import HTTPException
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1131,7 +1132,8 @@ def play(name):
 
 @app.route('/')
 def idx():
-    return render_template('index.html')
+    return render_template('index.html', has_transcriber=find_spec('faster_whisper') is not None,
+                           base_ready=any(m['size'] == 'base' and m['ready'] for m in _whisper_models()))
 
 @app.route('/privacy')
 def privacy_page():
@@ -5699,7 +5701,7 @@ def _cutout_state():
 
 
 def _whisper_models():
-    """本地已就绪的语音模型规格：预置的 base 一定在，其余要用过一次才有。"""
+    """列出状态目录中已有的语音模型。自部署镜像可以不预置模型。"""
     root = os.path.join(STATE_DIR, 'whisper-models')
     return [{'size': s, 'ready': os.path.isfile(os.path.join(root, 'faster-whisper-' + s, 'model.bin'))}
             for s in ('base', 'tiny', 'small')]

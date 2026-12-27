@@ -838,6 +838,21 @@ class EditorApiContractTests(unittest.TestCase):
         self.addCleanup(lambda: os.path.exists(src) and os.remove(src))
         return [{'id': 'm1', 'kind': 'video', 'name': 'a.mp4', 'path': src, 'hasAudio': has_audio}]
 
+    def test_editor_shows_only_installed_speech_features(self):
+        from unittest import mock
+        with mock.patch.object(self.wa, 'find_spec', return_value=None):
+            page = self.client.get('/').get_data(as_text=True)
+            self.assertRegex(page, r'<button id="edAutoCaptionSel"[^>]* disabled>')
+            self.assertNotIn('id="edWhisperModel"', page)
+            self.assertIn('id="edCaptionsAdd"', page)
+        for ready, label in [(True, 'base（已就绪）'), (False, 'base（首次需下载）')]:
+            models = [{'size': 'base', 'ready': ready}]
+            with mock.patch.object(self.wa, 'find_spec', return_value=object()), \
+                    mock.patch.object(self.wa, '_whisper_models', return_value=models):
+                page = self.client.get('/').get_data(as_text=True)
+                self.assertIn('<option value="base">' + label + '</option>', page)
+                self.assertNotRegex(page, r'<button id="edAutoCaptionSel"[^>]* disabled>')
+
     def test_transcribe_checks_clip_and_audio(self):
         self._attach(_doc([_clip('c1', 'video', 0, 4, mediaId='m1')], media=self._media()))
         self.assertEqual(self.client.post('/api/editor/transcribe/start', json={'clipId': 'gone'}).status_code, 404)

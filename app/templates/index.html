@@ -844,9 +844,14 @@ td.muted{color:var(--muted);font-size:12.5px}
             <div class="cc-btpane" data-bp="media" style="display:flex"><div id="ccPool"></div></div>
             <div class="cc-btpane" data-bp="text" style="display:none">
               <button id="edAddTitlePane" class="cc-import">＋ 添加标题</button>
-              <button id="edAutoCaptionSel" class="cc-import">🎙 AI 语音转字幕</button>
-              <div class="cc-frow" style="padding:2px 2px"><label>模型</label><select id="edWhisperModel"><option value="base">base（已内置）</option><option value="tiny">tiny（首次需下载）</option><option value="small">small（更准，首次需下载）</option></select><label>语言</label><select id="edWhisperLang"><option value="">自动</option><option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option></select></div>
-              <div id="edAutoCapStatus" class="cc-hint"></div>
+              <button id="edAutoCaptionSel" class="cc-import"{% if not has_transcriber %} disabled{% endif %}>🎙 AI 语音转字幕</button>
+              {% if has_transcriber %}
+              <div class="cc-frow" style="padding:2px 2px"><label>模型</label><select id="edWhisperModel">
+                {% if base_ready %}<option value="base">base（已就绪）</option>
+                {% else %}<option value="base">base（首次需下载）</option>{% endif %}
+                <option value="tiny">tiny（首次需下载）</option><option value="small">small（更准，首次需下载）</option></select><label>语言</label><select id="edWhisperLang"><option value="">自动</option><option value="zh">中文</option><option value="en">英语</option><option value="ja">日语</option></select></div>
+              {% endif %}
+              <div id="edAutoCapStatus" class="cc-hint">{% if not has_transcriber %}<span>未安装语音转字幕组件，可手动添加字幕。</span>{% endif %}</div>
               <textarea id="edCaptions" rows="4" placeholder="手工字幕，每行一条：开始 结束 文本（秒）&#10;例如：1.2 3.5 今天天气不错" style="width:100%;background:#101018;border:1px solid #2b2b36;color:#e8e8f0;border-radius:6px;padding:6px;font-size:11px;resize:vertical"></textarea>
               <button id="edCaptionsAdd" class="cc-import">＋ 添加字幕</button>
             </div>
@@ -1386,7 +1391,7 @@ td.muted{color:var(--muted);font-size:12.5px}
       <li id="consentWifi">相机 Wi-Fi 名称与密码；密码仅在开启“记住密码”后保存在本机。</li>
       <li id="consentWebPw">Web 访问密码：仅以加密哈希保存在本机，用于保护管理界面。</li>
       <li id="consentMedia">相机媒体目录、下载进度、缩略图与兼容预览缓存。</li>
-      <li id="consentEdit">使用剪辑工作台时，剪辑工程与字幕在本机处理；AI 字幕与人像抠像用应用内置的离线模型在本机完成，不需要联网。</li>
+      <li id="consentEdit">使用剪辑工作台时，剪辑工程与字幕在本机处理；AI 字幕与人像抠像在本机运行，未预装的模型可能需联网下载。</li>
       <li id="consentLocal">除您自行配置并开启的「AI 搜索」外，所有信息均保存在您的设备中，不会上传给开发者或第三方。</li>
       <li id="consentRetention">凭据保留至清除记住或卸载；缓存保留至清除缓存；素材保留至您主动删除。</li>
     </ul>
@@ -1442,7 +1447,7 @@ var TEXT={
     asApplied:'已将 {count} 张推荐照片应用为入选',asNoRec:'本次没有达到推荐阈值的照片，可手动挑选',
     addTitle:'添加照片到项目',addSave:'保存',analyzing:'分析中',scoreUnit:'分',
     consentTitle:'使用前请阅读并同意',consentIntro:'Luna Sync 仅在您的设备和局域网内处理以下信息，用于连接相机、备份素材和本地剪辑：',
-    consentWifi:'相机 Wi-Fi 名称与密码；密码仅在开启“记住密码”后保存在本机。',consentWifiStore:'相机 Wi-Fi：商店版不在应用内收集 Wi-Fi 信息，请在系统 Wi-Fi 设置中连接相机。',consentWebPw:'Web 访问密码：仅以加密哈希保存在本机，用于保护管理界面。',consentMedia:'相机媒体目录、下载进度、缩略图与兼容预览缓存。',consentEdit:'使用剪辑工作台时，剪辑工程与字幕在本机处理；AI 字幕与人像抠像用应用内置的离线模型在本机完成，不需要联网。',
+    consentWifi:'相机 Wi-Fi 名称与密码；密码仅在开启“记住密码”后保存在本机。',consentWifiStore:'相机 Wi-Fi：商店版不在应用内收集 Wi-Fi 信息，请在系统 Wi-Fi 设置中连接相机。',consentWebPw:'Web 访问密码：仅以加密哈希保存在本机，用于保护管理界面。',consentMedia:'相机媒体目录、下载进度、缩略图与兼容预览缓存。',consentEdit:'使用剪辑工作台时，剪辑工程与字幕在本机处理；AI 字幕与人像抠像在本机运行，未预装的模型可能需联网下载。',
     consentLocal:'除您自行配置并开启的「AI 搜索」外，所有信息均保存在您的设备中，不会上传给开发者或第三方。',consentRetention:'凭据保留至清除记住或卸载；缓存保留至清除缓存；素材保留至您主动删除。',
     privacyPolicy:'隐私政策',userAgreement:'用户协议',consentCheck:'我已阅读并同意《隐私政策》和《用户协议》',consentAgree:'同意并进入应用',consentDecline:'不同意并退出',
     consentNote:'同意或拒绝完全自愿；选择“不同意并退出”即停止使用，Wi-Fi 扫描、相机访问和自动同步均保持停用。',consentFailed:'保存同意状态失败，请重试',
@@ -1494,7 +1499,7 @@ var TEXT={
     addTitle:'Add photos to project',addSave:'Save',analyzing:'Analyzing',scoreUnit:'pts',
     consentTitle:'Please review and agree before use',consentIntro:'Luna Sync processes the following information only on your device and local network to connect to the camera, back up media, and edit locally:',
     consentWifi:'Camera Wi-Fi SSID and password. The password is stored locally only when Remember password is enabled.',consentWifiStore:'Camera Wi-Fi: the store version does not collect Wi-Fi information in-app; connect the camera in your system Wi-Fi settings.',consentWebPw:'Web access password: stored on this device as a hash only, to protect the console.',consentMedia:'Camera media listings, download progress, thumbnails, and compatible preview cache.',
-    consentEdit:'When you use the Edit Studio, edit projects and captions are processed on the device; AI captions and portrait cut-out run with offline models bundled in the app — no network needed.',
+    consentEdit:'When you use the Edit Studio, edit projects and captions are processed on the device; AI captions and portrait cut-out run locally and may require an initial model download.',
     consentLocal:'Apart from the optional AI search you configure yourself, all information stays on your device and is not uploaded to the developer or any third party.',consentRetention:'Credentials remain until cleared or the app is removed; cache remains until cleared; media remains until you delete it.',
     privacyPolicy:'Privacy Policy',userAgreement:'User Agreement',consentCheck:'I have read and agree to the Privacy Policy and User Agreement',consentAgree:'Agree and continue',consentDecline:'Decline and exit',
     consentNote:'Consent is voluntary. Choosing "Decline and exit" stops here; Wi-Fi scanning, camera access, and auto sync remain disabled.',consentFailed:'Failed to save consent. Please try again.',
@@ -4739,7 +4744,8 @@ var ED_EN={
   '素材库里还没有视频。先在「本地已下载」里同步或导入素材。':'No videos in the library yet. Sync or import footage under "Local downloads" first.',
   // 文字工具栏
   '＋ 添加标题':'＋ Add title','🎙 AI 语音转字幕':'🎙 AI speech to captions','模型':'Model','语言':'Language','自动':'Auto','中文':'Chinese','英语':'English','日语':'Japanese',
-  'base（已内置）':'base (built in)','tiny（首次需下载）':'tiny (downloads on first use)','small（更准，首次需下载）':'small (more accurate, downloads on first use)',
+  '未安装语音转字幕组件，可手动添加字幕。':'Speech recognition is not installed. You can add captions manually.',
+  'base（已就绪）':'base (ready)','base（首次需下载）':'base (downloads on first use)','tiny（首次需下载）':'tiny (downloads on first use)','small（更准，首次需下载）':'small (more accurate, downloads on first use)',
   '＋ 添加字幕':'＋ Add captions',
   // 预览与时间轴
   '预览':'Preview','属性':'Properties','排版':'Typography','适应':'Fit','画中画':'Picture-in-picture','视频':'Video','音频':'Audio','无':'None',

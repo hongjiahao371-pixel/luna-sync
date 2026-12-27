@@ -17,14 +17,14 @@
 - 无线网卡状态和本地连接配置，例如相机网段地址。
 - 相机媒体目录，以及用户选择下载的照片、视频、动图和 LRV 文件。
 - 下载进度、自动同步设置、同意记录、缩略图和视频兼容预览缓存。
-- 使用剪辑工作台时：剪辑工程（时间轴编排、标题与字幕文本）、预览代理与缩略图拼图缓存。AI 字幕（语音识别）与 AI 人像抠像均使用应用内置的离线模型在本机完成，不需要联网，音频与画面不会被上传。
+- 使用剪辑工作台时：剪辑工程（时间轴编排、标题与字幕文本）、预览代理与缩略图拼图缓存。AI 字幕（语音识别）与 AI 人像抠像在本机处理，不上传音频或画面。不同安装方式预装的组件和模型有所不同，首次使用未预装的模型时可能需要联网下载。
 
 - Web access password: set by you on first use, stored in the app state directory as a PBKDF2 hash for login verification; the plaintext is never saved.
 - Camera Wi-Fi SSID and password: **self-hosted deployments only**, stored encrypted. **The store-distributed version has fully removed the in-app Wi-Fi form and scanning feature and does not collect Wi-Fi information** — connect the camera in your system Wi-Fi settings instead.
 - Wireless adapter status and local connection settings, such as the camera subnet address.
 - Camera media listings and photos, videos, animated images, or LRV files selected for download.
 - Download progress, auto-sync settings, consent record, thumbnails, and compatible video preview cache.
-- When you use the Edit Studio: edit projects (timeline arrangement, title and caption text), preview proxies, and filmstrip caches. AI captions (speech recognition) and AI portrait cut-out run with offline models bundled in the app, on the device — nothing needs to go online and no audio or frames are uploaded.
+- When you use the Edit Studio: edit projects (timeline arrangement, title and caption text), preview proxies, and filmstrip caches. AI captions (speech recognition) and AI portrait cut-out run on your device without uploading audio or frames. Bundled components and models vary by installation. Some models may require a download on first use.
 
 本应用不收集账号、手机号、精确位置、通讯录、支付信息，也不集成广告、分析或数据上报 SDK。
 
@@ -53,7 +53,7 @@ The app does not collect accounts, phone numbers, precise location, contacts, or
 | 相机媒体目录与文件列表 | 连接相机后扫描 | 展示、预览与增量同步 | 本机内存与状态文件 | 随应用数据清除 |
 | 已下载素材 | 用户主动下载或自动同步 | 本地备份与管理 | 用户指定目录 | 用户自主删除 |
 | 缩略图与预览缓存 | 浏览素材时生成 | 加速预览 | 本机缓存目录 | “清除缓存”、撤回授权或卸载 |
-| 剪辑工程与字幕 | 使用剪辑工作台 | 本地剪辑、AI 字幕与抠像 | 存本机状态目录；语音识别与抠像用内置离线模型在本机完成，不上传 | 删除工程、撤回授权或卸载 |
+| 剪辑工程与字幕 | 使用剪辑工作台 | 本地剪辑、AI 字幕与抠像 | 存本机状态目录；语音识别与抠像在本机完成，不上传音频或画面 | 删除工程、撤回授权或卸载 |
 | 运行设置与同意记录 | 用户操作与首次授权 | 恢复设置、合规记录 | 本机状态文件 | 清除应用数据或卸载 |
 
 | Type | Scenario | Purpose | Storage | Retention |
@@ -63,7 +63,7 @@ The app does not collect accounts, phone numbers, precise location, contacts, or
 | Camera media listings | Scan after connect | Browse, preview, sync | In memory + local state files | With app data |
 | Downloaded media | Manual download or auto-sync | Local backup | User-selected folder | User-managed |
 | Thumbnail/preview cache | Generated while browsing | Faster preview | Local cache dir | Until cleared, withdrawn, or uninstall |
-| Edit projects and captions | Using the Edit Studio | Local editing, AI captions and cut-out | Local state dir; speech recognition and cut-out run on the device with bundled offline models | Until the project is deleted, withdrawn, or uninstall |
+| Edit projects and captions | Using the Edit Studio | Local editing, AI captions and cut-out | Local state dir; speech recognition and cut-out run on the device without uploading audio or frames | Until the project is deleted, withdrawn, or uninstall |
 | Settings & consent record | User actions, first-run consent | Restore settings, compliance | Local state files | Until data cleared or uninstall |
 
 ## 4. 与第三方共享个人信息清单 / List of Third-Party Sharing
