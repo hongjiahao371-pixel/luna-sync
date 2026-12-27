@@ -40,15 +40,29 @@ def smoke(root):
         assert fonts['ready'] and {'Hanken Grotesk', 'LXGW WenKai', 'Noto Sans CJK SC'} <= names, names
         print(f'{len(names)} font families, default: {fonts["default"]}')
 
-        title = {'content': '剪辑测试', 'fontFamily': 'LXGW WenKai', 'fontSize': 0.1, 'color': '#ffffff'}
+        def preview():
+            response = client.get('/api/editor/preview?time=0.2')
+            assert response.status_code == 200, response.data[:500]
+            with Image.open(io.BytesIO(response.data)) as image:
+                gray = image.convert('L')
+            low, high = gray.getextrema()
+            assert high - low > 128, 'empty title preview'
+            return gray.tobytes()
+
+        title = {'content': '剪辑测试', 'fontFamily': 'Noto Sans CJK SC', 'fontSize': 0.1, 'color': '#ffffff'}
         view = api('/api/editor/cmd', {'op': 'addTextClip', 'start': 0, 'duration': 0.5,
                                         'above': True, 'style': title})
-        assert view['clips'][0]['text']['fontFamily'] == title['fontFamily'], view['clips']
-        preview = client.get('/api/editor/preview?time=0.2')
-        assert preview.status_code == 200, preview.data[:500]
-        with Image.open(io.BytesIO(preview.data)) as image:
-            low, high = image.convert('L').getextrema()
-            assert high - low > 128, 'empty title preview'
+        clip = view['clips'][0]
+        assert clip['text']['fontFamily'] == title['fontFamily'], clip
+        before = preview()
+        # 和界面「应用排版」一样，只改字体。确认文字保留、引擎实际画出的字形也有变化。
+        changed = api('/api/editor/cmd', {'op': 'updateClip', 'clipId': clip['id'],
+                                           'patch': {'text': {'fontFamily': 'LXGW WenKai'}}})
+        text = changed['clips'][0]['text']
+        assert text['content'] == title['content'] and text['fontFamily'] == 'LXGW WenKai', text
+        after = preview()
+        assert before != after, 'font change had no effect on the rendered frame'
+        print('Noto Sans CJK SC and LXGW WenKai produced different title previews')
 
         api('/api/editor/export', {'codec': 'h264', 'height': 240})
         deadline = time.monotonic() + 120
