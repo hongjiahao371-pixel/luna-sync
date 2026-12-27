@@ -117,6 +117,7 @@ var LANG=(P==='en'||P==='zh')?P:(localStorage.getItem('lunaLang')||(((navigator.
 if(P==='en'||P==='zh')localStorage.setItem('lunaLang',LANG);
 function t(k){return (T[LANG]&&T[LANG][k])||T.zh[k]||k}
 var MODE='login';
+var AUTH=null;    // 页面加载时拿到的 auth-state：同意授权后表单一出来就要是对的那一种，不能先闪一下「登录」
 var WIFI_GUIDED=false;
 function applyWifiLine(){
   document.getElementById('cWifi').textContent=t(WIFI_GUIDED?'cWifiStore':'cWifi');
@@ -124,7 +125,8 @@ function applyWifiLine(){
 function apply(){
   document.documentElement.lang=LANG==='zh'?'zh-CN':'en';
   document.getElementById('bLang').textContent=LANG==='zh'?'EN':'中文';
-  document.getElementById('sub').textContent=t('sub');
+  // 「设置密码」那一种的副标题是提示语：切换语言后也还是提示语（原来只在定下模式时写一次，切完语言就变回普通副标题了）
+  document.getElementById('sub').textContent=MODE==='setup'?t('hint'):t('sub');
   document.getElementById('pwLabel').textContent=t('password');
   document.getElementById('pw2Label').textContent=t('confirm');
   document.getElementById('btn').textContent=MODE==='setup'?t('btnSave'):t('btnLogin');
@@ -144,16 +146,22 @@ function apply(){
 }
 document.getElementById('bLang').onclick=function(){LANG=LANG==='zh'?'en':'zh';localStorage.setItem('lunaLang',LANG);apply()};
 function showConsent(){document.getElementById('consentBox').style.display='block';document.getElementById('formBox').style.display='none'}
+function setMode(d){
+  AUTH=d;
+  MODE=d.password_set?'login':'setup';
+  document.getElementById('confirmRow').style.display=MODE==='setup'?'block':'none';
+  document.getElementById('pw2').required=(MODE==='setup');
+}
 function showForm(){
   document.getElementById('consentBox').style.display='none';
-  var box=document.getElementById('formBox');box.style.display='block';
-  fetch('/api/auth-state').then(function(r){return r.json()}).then(function(d){
-    MODE=d.password_set?'login':'setup';
-    document.getElementById('confirmRow').style.display=MODE==='setup'?'block':'none';
-    document.getElementById('pw2').required=(MODE==='setup');
-    if(MODE==='setup'){document.getElementById('sub').textContent=t('hint')}
-    apply();
-  }).catch(function(){apply()});
+  var box=document.getElementById('formBox');
+  // 表单一出来就得是对的那一种：全新实例是「设置访问密码」，不是「登录」。原来先把表单显示出来、再去问
+  // auth-state，请求往返的这一小会儿（慢机器、远程访问时更久）表单是「登录」，然后才跳成「设置密码」。
+  // 现在先按页面加载时拿到的 auth-state 显示；还没拿到就等这次取回来再显示（取不到最多等 1.5 秒）。
+  if(AUTH){setMode(AUTH);apply();box.style.display='block'}
+  var shown=false,reveal=function(){if(shown)return;shown=true;box.style.display='block'};
+  setTimeout(reveal,1500);
+  fetch('/api/auth-state').then(function(r){return r.json()}).then(function(d){setMode(d);apply()}).catch(function(){apply()}).then(reveal);
 }
 document.getElementById('consentCheck').onchange=function(){document.getElementById('consentAgree').disabled=!this.checked};
 document.getElementById('consentDecline').onclick=function(){location.href='/declined'};
@@ -184,6 +192,7 @@ document.getElementById('form').onsubmit=function(e){
   }).catch(function(){err.textContent=t('failed');err.style.display='block'});
 };
 fetch('/api/auth-state').then(function(r){return r.json()}).then(function(d){
+  AUTH=d;
   WIFI_GUIDED=d.wifi_guidance==='ugos';
   applyWifiLine();
 }).catch(function(){});

@@ -4307,30 +4307,43 @@ def _edit_timeline_fps(doc):
 
 
 def _edit_visible_duration(path, duration, fps, out_fps):
-    """素材最后一帧真正画得到的时间；比容器时长短就按它收。
+    """素材最后画得到画面的时间；容器时长比它长出半个输出帧以上就按它收。
 
-    引擎只把素材的最后一帧画到「最后一帧时间点 + 1/时间线帧率」为止，画不满那一帧自己的时长：
-    帧率低于时间线帧率的素材（10/15fps 的录屏、延时……）容器时长比这长，导出时每段末尾就是几帧
-    黑画面（实测 5～60fps、三种时长共 15 个样本全部吻合）。把交给引擎的时长收到最后一个画得出来的
-    输出帧，黑帧就没了。
+    引擎只把素材的最后一帧画到「最后一帧时间点 + 1/时间线帧率」为止，再往后画的是黑帧；而开始时间落在
+    「片段时长 − 半个输出帧」之后的输出帧根本不算进片段。所以容器时长比「最后一个画得出来的输出帧」长出
+    不到半个输出帧时，一帧黑都没有；长出更多才有黑帧。有两种素材会长出更多，把交给引擎的时长收到最后一个
+    画得出来的输出帧，黑帧就没了：
+    · 帧率低于时间线帧率的素材（10/15fps 的录屏、延时……）：最后一帧自己的时长画不满，导出时每段末尾
+      就是几帧黑画面（实测 5～60fps、三种时长共 15 个样本全部吻合）；
+    · 音轨比画面长的素材：多出来的是没有画面的音轨。长出半个输出帧以上就是黑帧——排在最后是成片末尾的黑帧，
+      夹在两段中间是切换处闪一帧黑（2026-12-26 ARM 实测：画面 7.5 秒、音轨 7.528 秒，接在后面的素材前多一帧全黑；
+      同一次标定：30fps 素材音轨多 10.7 毫秒没有黑帧，多 32 毫秒起有）。这一种只有画面流自己写明了时长、从 0 秒
+      开始、和帧数对得上、而且音轨只比画面长一点点（不到两个输出帧）才动：长得多的音轨是素材本来的样子，照原样交给用户。
 
-    只动「最后一帧自己那点时长」里的部分，而且至少要去掉半帧才动：画面后面还接着更长音轨之类的
-    文件、普通 30/60fps 素材，时长保持原样。帧数拿不到（容器没写、或者帧数×帧间隔对不上时长，
-    多半是可变帧率）就不动——宁可留着黑帧，也不能把看得见的画面裁掉。
+    帧数拿不到（容器没写、或者帧数÷帧率和画面时长对不上，多半是可变帧率）就不动——宁可留着黑帧，
+    也不能把看得见的画面裁掉。
     """
     try:
-        total, frame_gap, rate = float(duration or 0), float(fps or 0), float(out_fps or 0)
+        total, media_fps, rate = float(duration or 0), float(fps or 0), float(out_fps or 0)
     except (TypeError, ValueError):
         return duration
-    if total <= 0 or frame_gap <= 0 or rate <= 0:
+    if total <= 0 or media_fps <= 0 or rate <= 0:
         return duration
     frames = _video_facts(path)[1]
-    if frames <= 0 or abs(frames / frame_gap - total) > 0.5 / frame_gap:
+    if frames <= 0:
         return duration
-    # 引擎从「最后一帧时间点 + 一个输出帧」起画的是黑帧；第 k 个输出帧的时间是 k / rate
-    shown = math.ceil((frames - 1) * rate / frame_gap + 0.99) / rate
+    extent = frames / media_fps                       # 按帧数算，画面到这里为止
+    if abs(extent - total) > 0.5 / media_fps:
+        # 容器比画面长出不止半帧：只有「音轨拖在后面」这一种可以收
+        stream_dur, stream_frames, stream_start = _video_stream_facts(path)
+        if (stream_dur <= 0 or stream_frames != frames or abs(stream_start) > 0.001
+                or abs(extent - stream_dur) > 0.5 / media_fps
+                or not 0 < total - stream_dur <= 2.0 / rate):
+            return duration
+    # 最后一个画得出来的输出帧：第 k 个输出帧的时间是 k / rate，k 达到 (帧数-1)×rate/帧率 + 0.99 之后全是黑帧
+    shown = math.ceil((frames - 1) * rate / media_fps + 0.99) / rate
     if shown <= 0 or shown > total - 0.5 / rate:
-        return duration
+        return duration        # 长出来不到半个输出帧：引擎不会多画一帧，没有黑帧
     return shown
 
 
@@ -4971,6 +4984,18 @@ def _video_facts(path):
     except (TypeError, ValueError):
         frames = 0
     return duration, frames
+
+
+def _video_stream_facts(path):
+    """(画面流自己写的时长, 帧数, 起始时间)；容器没写的项是 0。只给 _edit_visible_duration 分辨「音轨拖在画面后面」用。"""
+    r = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+             'stream=duration,start_time,nb_frames', '-of', 'json', path], 60)
+    try:
+        stream = (json.loads(r.stdout or '{}').get('streams') or [{}])[0]
+        return (float(stream.get('duration') or 0), int(stream.get('nb_frames') or 0),
+                float(stream.get('start_time') or 0))
+    except (TypeError, ValueError, IndexError):
+        return 0.0, 0, 0.0
 
 
 def _video_fps(path):
