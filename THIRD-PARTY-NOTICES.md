@@ -26,10 +26,10 @@ files distributed under their own licenses; see each project page for the full l
 | Vulkan Loader、Mesa（lavapipe）/ Vulkan Loader, Mesa (lavapipe) | Ubuntu 24.04 软件包 / packages | 渲染引擎的无显卡软渲染 / software rendering for the engine when no GPU is present | Apache-2.0、MIT | http://archive.ubuntu.com/ubuntu |
 
 Docker 自部署镜像中的 Concat 许可证和第三方声明位于 `/usr/share/doc/concat/`。
-上表涵盖商店版与自部署版，自部署镜像未预装 faster-whisper、Whisper 和人像抠像模型。
+商店版与官方 Docker 镜像均预装 faster-whisper、Whisper base 和人像抠像模型。
 
 The Docker image includes Concat’s license and notices under `/usr/share/doc/concat/`.
-The table covers both editions. The self-hosted image omits faster-whisper and the Whisper and portrait cut-out models.
+Both editions include faster-whisper and the Whisper base and portrait cut-out models.
 
 ### 字体 / Fonts
 

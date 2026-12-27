@@ -7,6 +7,25 @@ ADD --checksum=sha256:1534276a9efb6ba482a93295f8f49209df49f035983264699efb520132
 
 FROM concat-${TARGETARCH} AS concat-package
 
+# 模型与架构无关。把下载与 Python 依赖单独缓存，不随应用或字体更新而重下。
+FROM --platform=$BUILDPLATFORM python:3.12-slim AS ai-models
+ARG WHISPER_MODEL_ORIGIN=https://huggingface.co
+COPY docker/fetch_models.py /build/
+RUN python /build/fetch_models.py
+
+# Ubuntu 24.04 使用 CPython 3.12。构建机直接解包目标平台的 wheel，无需在 QEMU 下运行 pip。
+FROM --platform=$BUILDPLATFORM python:3.12-slim AS ai-python
+ARG TARGETARCH
+COPY docker/whisper-requirements.txt /build/
+RUN case "$TARGETARCH" in \
+        amd64) arch=x86_64 ;; \
+        arm64) arch=aarch64 ;; \
+        *) exit 1 ;; \
+    esac && python -m pip install --no-cache-dir --no-compile --disable-pip-version-check \
+        --require-hashes --only-binary=:all: --target /opt/luna-ai \
+        --platform "manylinux_2_28_${arch}" --platform "manylinux_2_17_${arch}" \
+        --platform "manylinux2014_${arch}" -r /build/whisper-requirements.txt
+
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
 ENV http_proxy="" https_proxy="" HTTP_PROXY="" HTTPS_PROXY="" no_proxy="*"
@@ -21,6 +40,10 @@ RUN echo 'Acquire::http::Proxy "false";' > /etc/apt/apt.conf.d/99np && echo 'Acq
 RUN --mount=type=bind,from=concat-package,source=/concat.deb,target=/tmp/concat.deb \
     test "$(dpkg-deb -f /tmp/concat.deb Architecture)" = "$(dpkg --print-architecture)" \
     && dpkg-deb -x /tmp/concat.deb /
+COPY --from=ai-python /opt/luna-ai /opt/luna-ai
+ENV PYTHONPATH=/opt/luna-ai
+COPY --from=ai-models /opt/whisper-models /opt/whisper-models
+COPY --from=ai-models /opt/cutout-models /opt/cutout-models
 WORKDIR /app
 COPY app/ /app/
 # 随应用打包的开源字体（楷体、标题字、手写体、彩色表情）：剪辑引擎只认装在系统字体目录里的字体。

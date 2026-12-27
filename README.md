@@ -5,6 +5,7 @@ Luna Sync 是一个相机媒体同步工具。它可以连接相机 Wi-Fi，浏�
 
 ## 功能
 
+- Docker 版内置剪辑工作台，支持时间轴剪辑、中文标题与字体选择、离线 AI 字幕、人像抠像及视频导出
 - 支持 Windows Native Wi-Fi、NetworkManager、wpa_supplicant 和手动连接模式
 - 自动识别宿主机无线网卡，也可手动指定
 - 扫描并连接相机 Wi-Fi，或只使用用户已手动连接好的网络
@@ -120,7 +121,19 @@ Docker Hub 和 GHCR 的 Linux 镜像（amd64、arm64）内置
 [Concat 0.2.9](https://github.com/jub0t/Concat/releases/tag/v0.2.9)、中文字体和 Mesa 软件渲染驱动。
 打开「剪辑工作台」新建工程，添加标题后即可在字体下拉框中选择霞鹜文楷、思源黑体等字体。
 常规剪辑、预览和导出可以离线使用。没有独立显卡的设备也能导出，速度取决于 CPU 性能。
-自部署镜像未预装 AI 字幕所需的 faster-whisper、语音模型或人像抠像模型。
+
+### 离线字幕和人像抠像
+
+- 选择带人声的视频片段，使用 AI 字幕，模型选 `base`。镜像内置 faster-whisper 和多语言
+  Whisper base，直接在本机 CPU 上转写。字幕会添加到时间轴，可继续编辑。
+- 在视频片段上启用「人像抠像」即可使用内置的 RobustVideoMatting 模型。第一次打开时，
+  应用会把约 15 MB 的模型写入状态目录，请确保 `/state` 可写。预览和导出的耗时取决于 CPU 和片段长度。
+- 以上两项无需云端 API 密钥，断网也能使用。可选的 `tiny`、`small` 语音模型首次使用需要联网下载，
+  缓存放在状态目录的 `whisper-models/` 中。默认下载端点为 `https://hf-mirror.com`，可以用
+  环境变量 `HF_ENDPOINT` 更改。媒体库的 AI 语义搜索需要单独配置服务。
+
+### 从旧镜像升级
+
 
 旧容器需要用新镜像重建。使用仓库提供的 Docker Hub 配置时，在原部署目录执行以下命令，
 保留已有的 `config.json`、`downloads/` 和 `state/` 挂载。
@@ -131,15 +144,23 @@ docker compose -f docker-compose.hub.yml up -d
 ```
 
 使用 GHCR 时，在自己的 Compose 文件中指定 `ghcr.io/hongjiahao371-pixel/luna-sync:latest`，
-再用该文件执行相同的 `pull` 和 `up -d` 操作。若从源码构建，请使用支持 BuildKit 的 Docker
-（Dockerfile 1.6+），并确保构建环境能访问 GitHub Releases。构建会按目标架构下载并校验引擎。
+再用该文件执行相同的 `pull` 和 `up -d` 操作。升级后如果仍提示缺少引擎或字幕按钮不可用，
+请确认容器已重建，且没有用旧版文件覆盖容器的 `/app` 或 `/opt` 目录。
+
+### 从源码构建和验证
+
+请使用支持 BuildKit 的 Docker（Dockerfile 1.6+）。除基础镜像和系统软件源外，构建机需要能访问
+GitHub Releases、PyPI 和 Hugging Face。构建会校验引擎、Python 依赖和模型的 SHA-256。
+如果需要从兼容镜像下载 Whisper 权重，可在构建时传入
+`--build-arg WHISPER_MODEL_ORIGIN=https://hf-mirror.com`，文件校验保持不变。
 
 在源码目录中可运行以下离线测试。它会在临时容器中新建工程、预览中文标题、导出并解码 H.264 短片，
-无需挂载自己的素材或配置。
+第二项测试用合成语音生成字幕、运行抠像模型并检查导出后的背景色。两项测试都无需挂载自己的素材或配置。
 
 ```bash
 docker build -t luna-sync:editor-test .
 docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_editor_smoke.py
+docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_ai_smoke.py
 ```
 
 ## 项目结构

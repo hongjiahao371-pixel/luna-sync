@@ -5568,7 +5568,7 @@ CUTOUT_MODEL = {'file': 'rvm-mobilenetv3.onnx',
                 'sha256': '88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828',
                 'size': 14975696, 'license': 'GPL-3.0',
                 'home': 'https://github.com/PeterL1n/RobustVideoMatting'}
-CUTOUT_BUNDLED = '/opt/cutout-models/rvm-mobilenetv3.onnx'     # 商店镜像预置；自部署镜像没有
+CUTOUT_BUNDLED = '/opt/cutout-models/rvm-mobilenetv3.onnx'     # 商店版与官方 Docker 镜像预置
 CUTOUT_TASK = {'state': 'idle', 'received': 0, 'total': 0, 'error': ''}
 cutout_lk = threading.Lock()
 _CUTOUT_VERIFIED = {'key': None}
@@ -5725,11 +5725,27 @@ def _cutout_state():
     return task
 
 
+WHISPER_BUNDLED = '/opt/whisper-models'
+
+
+def _whisper_local_model(size):
+    """优先用用户放入的完整模型。旧容器复制中断时直接读镜像，避免混用两份文件。"""
+    for root in (os.path.join(STATE_DIR, 'whisper-models'), WHISPER_BUNDLED):
+        path = os.path.join(root, 'faster-whisper-' + size)
+        def present(name):
+            f = os.path.join(path, name)
+            return os.path.isfile(f) and os.path.getsize(f) > 0
+        try:
+            if (all(present(f) for f in ('model.bin', 'config.json', 'tokenizer.json'))
+                    and (present('vocabulary.txt') or present('vocabulary.json'))):
+                return path
+        except OSError:
+            continue
+    return None
+
+
 def _whisper_models():
-    """列出状态目录中已有的语音模型。自部署镜像可以不预置模型。"""
-    root = os.path.join(STATE_DIR, 'whisper-models')
-    return [{'size': s, 'ready': os.path.isfile(os.path.join(root, 'faster-whisper-' + s, 'model.bin'))}
-            for s in ('base', 'tiny', 'small')]
+    return [{'size': s, 'ready': bool(_whisper_local_model(s))} for s in ('base', 'tiny', 'small')]
 
 
 @app.route('/api/editor/models')
@@ -6139,13 +6155,12 @@ def _transcribe_worker(src_path, window_start, window_dur, model_size, language,
         with trtask_lk:
             TRTASK['phase'] = 'transcribe'
         from faster_whisper import WhisperModel
-        model_dir = os.path.join(STATE_DIR, 'whisper-models')
-        os.makedirs(model_dir, exist_ok=True)
-        # 预置的 base 是现成的目录；其余规格走 huggingface_hub（端点见文件头的 HF_ENDPOINT）
-        local_model = os.path.join(model_dir, 'faster-whisper-' + model_size)
-        if os.path.isfile(os.path.join(local_model, 'model.bin')):
+        local_model = _whisper_local_model(model_size)
+        if local_model:
             model = WhisperModel(local_model, device='cpu', compute_type='int8')
         else:
+            model_dir = os.path.join(STATE_DIR, 'whisper-models')
+            os.makedirs(model_dir, exist_ok=True)
             try:
                 model = WhisperModel(model_size, device='cpu', compute_type='int8',
                                      download_root=model_dir)

@@ -7,8 +7,10 @@ on:
       - .dockerignore
       - entrypoint.sh
       - app/**
+      - docker/**
       - fonts/**
       - tools/docker_editor_smoke.py
+      - tools/docker_ai_smoke.py
       - .github/workflows/docker-editor.yml
 
 permissions:
@@ -30,3 +32,5 @@ jobs:
         run: docker build -t luna-sync:editor-test .
       - name: Open the editor, preview Chinese text and export offline
         run: docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_editor_smoke.py
+      - name: Seed models, transcribe speech and export with portrait cut-out offline
+        run: docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_ai_smoke.py

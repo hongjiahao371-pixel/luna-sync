@@ -898,6 +898,28 @@ class EditorApiContractTests(unittest.TestCase):
         self.addCleanup(lambda: os.path.exists(src) and os.remove(src))
         return [{'id': 'm1', 'kind': 'video', 'name': 'a.mp4', 'path': src, 'hasAudio': has_audio}]
 
+    def test_whisper_falls_back_to_image_without_overwriting_partial_state(self):
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(self.wa, 'STATE_DIR', root), \
+                mock.patch.object(self.wa, 'WHISPER_BUNDLED', os.path.join(root, 'image')):
+            saved = Path(root, 'whisper-models/faster-whisper-base')
+            bundled = Path(root, 'image/faster-whisper-base')
+            saved.mkdir(parents=True)
+            (saved / 'model.bin').write_bytes(b'user')
+            self.assertFalse(self.wa._whisper_models()[0]['ready'])
+            bundled.mkdir(parents=True)
+            for name in ('model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt'):
+                (bundled / name).write_bytes(b'image')
+            self.assertEqual(self.wa._whisper_local_model('base'), str(bundled))
+            self.assertTrue(self.wa._whisper_models()[0]['ready'])
+            self.assertIsNone(self.wa._whisper_local_model('small'))
+            for name in ('config.json', 'tokenizer.json', 'vocabulary.json'):
+                (saved / name).write_bytes(b'user')
+            self.assertEqual(self.wa._whisper_local_model('base'), str(saved))
+            self.assertEqual((saved / 'model.bin').read_bytes(), b'user')
+
     def test_editor_shows_only_installed_speech_features(self):
         from unittest import mock
         with mock.patch.object(self.wa, 'find_spec', return_value=None):
