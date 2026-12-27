@@ -54,7 +54,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
       <li id="cWeb">Web 访问密码：仅以加密哈希保存在本机，用于保护管理界面。</li>
       <li id="cWifi">相机 Wi-Fi 名称与密码：仅用于连接您选择的相机并保存在本机。</li>
       <li id="cMedia">相机媒体目录、下载进度、缩略图与兼容预览缓存。</li>
-      <li id="cEdit">使用剪辑工作台时：剪辑工程与字幕在本机处理，AI 字幕与人像抠像用内置的离线模型在本机完成，不需要联网。</li>
+      <li id="cEdit">使用剪辑工作台时：剪辑工程与字幕在本机处理，AI 字幕与人像抠像在本机运行，未预装的模型可能需联网下载。</li>
       <li id="cLocal">除您自行配置并开启的「AI 搜索」外，所有信息均保存在您的设备中，不会上传给开发者或第三方。</li>
     </ul>
     <p class="legal"><a class="lnkPrivacy" href="/privacy" target="_blank" rel="noopener">《隐私政策》</a><span class="lnkAnd">与</span><a class="lnkTerms" href="/terms" target="_blank" rel="noopener">《用户协议》</a></p>
@@ -91,7 +91,7 @@ var T={
       cWifi:'相机 Wi-Fi 名称与密码：仅用于连接您选择的相机并保存在本机。',
       cWifiStore:'相机 Wi-Fi：商店版不在应用内收集 Wi-Fi 信息，请在系统 Wi-Fi 设置中连接相机。',
       cMedia:'相机媒体目录、下载进度、缩略图与兼容预览缓存。',
-      cEdit:'使用剪辑工作台时：剪辑工程与字幕在本机处理，AI 字幕与人像抠像用内置的离线模型在本机完成，不需要联网。',
+      cEdit:'使用剪辑工作台时：剪辑工程与字幕在本机处理，AI 字幕与人像抠像在本机运行，未预装的模型可能需联网下载。',
       cLocal:'除您自行配置并开启的「AI 搜索」外，所有信息均保存在您的设备中，不会上传给开发者或第三方。',
       consentCheck:'我已阅读并同意《隐私政策》和《用户协议》',
       consentAgree:'同意并继续',consentDecline:'不同意并退出',
@@ -105,7 +105,7 @@ var T={
       cWifi:'Camera Wi-Fi SSID and password: used to connect to the camera you choose and stored on this device.',
       cWifiStore:'Camera Wi-Fi: the store version does not collect Wi-Fi information in-app; connect the camera in your system Wi-Fi settings.',
       cMedia:'Camera media listings, download progress, thumbnails, and compatible preview cache.',
-      cEdit:'When you use the Edit Studio: edit projects and captions are processed on the device, and AI captions and portrait cut-out run with offline models bundled in the app — no network needed.',
+      cEdit:'When you use the Edit Studio: edit projects and captions are processed on the device, and AI captions and portrait cut-out run locally and may require an initial model download.',
       cLocal:'Apart from the optional AI search you configure yourself, all information stays on your device and is not uploaded to the developer or any third party.',
       consentCheck:'I have read and agree to the Privacy Policy and User Agreement',
       consentAgree:'Agree and continue',consentDecline:'Decline and exit',
@@ -117,6 +117,7 @@ var LANG=(P==='en'||P==='zh')?P:(localStorage.getItem('lunaLang')||(((navigator.
 if(P==='en'||P==='zh')localStorage.setItem('lunaLang',LANG);
 function t(k){return (T[LANG]&&T[LANG][k])||T.zh[k]||k}
 var MODE='login';
+var AUTH=null;    // 页面加载时拿到的 auth-state：同意授权后表单一出来就要是对的那一种，不能先闪一下「登录」
 var WIFI_GUIDED=false;
 function applyWifiLine(){
   document.getElementById('cWifi').textContent=t(WIFI_GUIDED?'cWifiStore':'cWifi');
@@ -124,7 +125,8 @@ function applyWifiLine(){
 function apply(){
   document.documentElement.lang=LANG==='zh'?'zh-CN':'en';
   document.getElementById('bLang').textContent=LANG==='zh'?'EN':'中文';
-  document.getElementById('sub').textContent=t('sub');
+  // 「设置密码」那一种的副标题是提示语：切换语言后也还是提示语（原来只在定下模式时写一次，切完语言就变回普通副标题了）
+  document.getElementById('sub').textContent=MODE==='setup'?t('hint'):t('sub');
   document.getElementById('pwLabel').textContent=t('password');
   document.getElementById('pw2Label').textContent=t('confirm');
   document.getElementById('btn').textContent=MODE==='setup'?t('btnSave'):t('btnLogin');
@@ -144,16 +146,22 @@ function apply(){
 }
 document.getElementById('bLang').onclick=function(){LANG=LANG==='zh'?'en':'zh';localStorage.setItem('lunaLang',LANG);apply()};
 function showConsent(){document.getElementById('consentBox').style.display='block';document.getElementById('formBox').style.display='none'}
+function setMode(d){
+  AUTH=d;
+  MODE=d.password_set?'login':'setup';
+  document.getElementById('confirmRow').style.display=MODE==='setup'?'block':'none';
+  document.getElementById('pw2').required=(MODE==='setup');
+}
 function showForm(){
   document.getElementById('consentBox').style.display='none';
-  var box=document.getElementById('formBox');box.style.display='block';
-  fetch('/api/auth-state').then(function(r){return r.json()}).then(function(d){
-    MODE=d.password_set?'login':'setup';
-    document.getElementById('confirmRow').style.display=MODE==='setup'?'block':'none';
-    document.getElementById('pw2').required=(MODE==='setup');
-    if(MODE==='setup'){document.getElementById('sub').textContent=t('hint')}
-    apply();
-  }).catch(function(){apply()});
+  var box=document.getElementById('formBox');
+  // 表单一出来就得是对的那一种：全新实例是「设置访问密码」，不是「登录」。原来先把表单显示出来、再去问
+  // auth-state，请求往返的这一小会儿（慢机器、远程访问时更久）表单是「登录」，然后才跳成「设置密码」。
+  // 现在先按页面加载时拿到的 auth-state 显示；还没拿到就等这次取回来再显示（取不到最多等 1.5 秒）。
+  if(AUTH){setMode(AUTH);apply();box.style.display='block'}
+  var shown=false,reveal=function(){if(shown)return;shown=true;box.style.display='block'};
+  setTimeout(reveal,1500);
+  fetch('/api/auth-state').then(function(r){return r.json()}).then(function(d){setMode(d);apply()}).catch(function(){apply()}).then(reveal);
 }
 document.getElementById('consentCheck').onchange=function(){document.getElementById('consentAgree').disabled=!this.checked};
 document.getElementById('consentDecline').onclick=function(){location.href='/declined'};
@@ -184,6 +192,7 @@ document.getElementById('form').onsubmit=function(e){
   }).catch(function(){err.textContent=t('failed');err.style.display='block'});
 };
 fetch('/api/auth-state').then(function(r){return r.json()}).then(function(d){
+  AUTH=d;
   WIFI_GUIDED=d.wifi_guidance==='ugos';
   applyWifiLine();
 }).catch(function(){});

@@ -5,6 +5,7 @@ import hashlib, hmac, re, secrets, ssl, datetime, shutil, zipfile, base64, tempf
 os.environ.setdefault('HF_ENDPOINT', 'https://hf-mirror.com')
 import luna_client
 import urllib.request, urllib.error
+from importlib.util import find_spec
 from flask import Flask, jsonify, request, render_template, send_file, Response, abort, redirect
 from werkzeug.exceptions import HTTPException
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1131,7 +1132,8 @@ def play(name):
 
 @app.route('/')
 def idx():
-    return render_template('index.html')
+    return render_template('index.html', has_transcriber=find_spec('faster_whisper') is not None,
+                           base_ready=any(m['size'] == 'base' and m['ready'] for m in _whisper_models()))
 
 @app.route('/privacy')
 def privacy_page():
@@ -4305,30 +4307,43 @@ def _edit_timeline_fps(doc):
 
 
 def _edit_visible_duration(path, duration, fps, out_fps):
-    """素材最后一帧真正画得到的时间；比容器时长短就按它收。
+    """素材最后画得到画面的时间；容器时长比它长出半个输出帧以上就按它收。
 
-    引擎只把素材的最后一帧画到「最后一帧时间点 + 1/时间线帧率」为止，画不满那一帧自己的时长：
-    帧率低于时间线帧率的素材（10/15fps 的录屏、延时……）容器时长比这长，导出时每段末尾就是几帧
-    黑画面（实测 5～60fps、三种时长共 15 个样本全部吻合）。把交给引擎的时长收到最后一个画得出来的
-    输出帧，黑帧就没了。
+    引擎只把素材的最后一帧画到「最后一帧时间点 + 1/时间线帧率」为止，再往后画的是黑帧；而开始时间落在
+    「片段时长 − 半个输出帧」之后的输出帧根本不算进片段。所以容器时长比「最后一个画得出来的输出帧」长出
+    不到半个输出帧时，一帧黑都没有；长出更多才有黑帧。有两种素材会长出更多，把交给引擎的时长收到最后一个
+    画得出来的输出帧，黑帧就没了：
+    · 帧率低于时间线帧率的素材（10/15fps 的录屏、延时……）：最后一帧自己的时长画不满，导出时每段末尾
+      就是几帧黑画面（实测 5～60fps、三种时长共 15 个样本全部吻合）；
+    · 音轨比画面长的素材：多出来的是没有画面的音轨。长出半个输出帧以上就是黑帧——排在最后是成片末尾的黑帧，
+      夹在两段中间是切换处闪一帧黑（2026-12-26 ARM 实测：画面 7.5 秒、音轨 7.528 秒，接在后面的素材前多一帧全黑；
+      同一次标定：30fps 素材音轨多 10.7 毫秒没有黑帧，多 32 毫秒起有）。这一种只有画面流自己写明了时长、从 0 秒
+      开始、和帧数对得上、而且音轨只比画面长一点点（不到两个输出帧）才动：长得多的音轨是素材本来的样子，照原样交给用户。
 
-    只动「最后一帧自己那点时长」里的部分，而且至少要去掉半帧才动：画面后面还接着更长音轨之类的
-    文件、普通 30/60fps 素材，时长保持原样。帧数拿不到（容器没写、或者帧数×帧间隔对不上时长，
-    多半是可变帧率）就不动——宁可留着黑帧，也不能把看得见的画面裁掉。
+    帧数拿不到（容器没写、或者帧数÷帧率和画面时长对不上，多半是可变帧率）就不动——宁可留着黑帧，
+    也不能把看得见的画面裁掉。
     """
     try:
-        total, frame_gap, rate = float(duration or 0), float(fps or 0), float(out_fps or 0)
+        total, media_fps, rate = float(duration or 0), float(fps or 0), float(out_fps or 0)
     except (TypeError, ValueError):
         return duration
-    if total <= 0 or frame_gap <= 0 or rate <= 0:
+    if total <= 0 or media_fps <= 0 or rate <= 0:
         return duration
     frames = _video_facts(path)[1]
-    if frames <= 0 or abs(frames / frame_gap - total) > 0.5 / frame_gap:
+    if frames <= 0:
         return duration
-    # 引擎从「最后一帧时间点 + 一个输出帧」起画的是黑帧；第 k 个输出帧的时间是 k / rate
-    shown = math.ceil((frames - 1) * rate / frame_gap + 0.99) / rate
+    extent = frames / media_fps                       # 按帧数算，画面到这里为止
+    if abs(extent - total) > 0.5 / media_fps:
+        # 容器比画面长出不止半帧：只有「音轨拖在后面」这一种可以收
+        stream_dur, stream_frames, stream_start = _video_stream_facts(path)
+        if (stream_dur <= 0 or stream_frames != frames or abs(stream_start) > 0.001
+                or abs(extent - stream_dur) > 0.5 / media_fps
+                or not 0 < total - stream_dur <= 2.0 / rate):
+            return duration
+    # 最后一个画得出来的输出帧：第 k 个输出帧的时间是 k / rate，k 达到 (帧数-1)×rate/帧率 + 0.99 之后全是黑帧
+    shown = math.ceil((frames - 1) * rate / media_fps + 0.99) / rate
     if shown <= 0 or shown > total - 0.5 / rate:
-        return duration
+        return duration        # 长出来不到半个输出帧：引擎不会多画一帧，没有黑帧
     return shown
 
 
@@ -4971,6 +4986,18 @@ def _video_facts(path):
     return duration, frames
 
 
+def _video_stream_facts(path):
+    """(画面流自己写的时长, 帧数, 起始时间)；容器没写的项是 0。只给 _edit_visible_duration 分辨「音轨拖在画面后面」用。"""
+    r = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
+             'stream=duration,start_time,nb_frames', '-of', 'json', path], 60)
+    try:
+        stream = (json.loads(r.stdout or '{}').get('streams') or [{}])[0]
+        return (float(stream.get('duration') or 0), int(stream.get('nb_frames') or 0),
+                float(stream.get('start_time') or 0))
+    except (TypeError, ValueError, IndexError):
+        return 0.0, 0, 0.0
+
+
 def _video_fps(path):
     r = run(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries',
              'stream=r_frame_rate', '-of', 'json', path], 60)
@@ -5541,7 +5568,7 @@ CUTOUT_MODEL = {'file': 'rvm-mobilenetv3.onnx',
                 'sha256': '88d4531297118f595bf2fd60f6f566aec2e559393802d1f436c380f0cbbd2828',
                 'size': 14975696, 'license': 'GPL-3.0',
                 'home': 'https://github.com/PeterL1n/RobustVideoMatting'}
-CUTOUT_BUNDLED = '/opt/cutout-models/rvm-mobilenetv3.onnx'     # 商店镜像预置；自部署镜像没有
+CUTOUT_BUNDLED = '/opt/cutout-models/rvm-mobilenetv3.onnx'     # 商店版与官方 Docker 镜像预置
 CUTOUT_TASK = {'state': 'idle', 'received': 0, 'total': 0, 'error': ''}
 cutout_lk = threading.Lock()
 _CUTOUT_VERIFIED = {'key': None}
@@ -5582,8 +5609,15 @@ def _cutout_seed():
     """镜像里预置了模型就直接放进状态目录。国内 NAS 直连 GitHub 多半拉不动（实测下到
     62% 就卡死），只靠首次使用时下载，这个功能对大多数用户等于没有。"""
     dst = _cutout_model_file()
-    if os.path.isfile(dst) or not os.path.isfile(CUTOUT_BUNDLED):
+    if not os.path.isfile(CUTOUT_BUNDLED) or _cutout_model_ready():
         return
+    with cutout_lk:
+        if CUTOUT_TASK['state'] == 'downloading' or _cutout_model_ready():
+            return
+        _copy_bundled_cutout(dst)
+
+
+def _copy_bundled_cutout(dst):
     try:
         if os.path.getsize(CUTOUT_BUNDLED) != CUTOUT_MODEL['size'] or \
                 _sha256_file(CUTOUT_BUNDLED) != CUTOUT_MODEL['sha256']:
@@ -5599,6 +5633,8 @@ def _cutout_seed():
 def _cutout_link(eng):
     """让引擎能找到模型：引擎在 <数据目录>/cutout-models/ 下找，而数据目录在容器
     可写层里（应用升级即丢），所以模型本体放状态目录，这里把引擎那一侧接过去。"""
+    # 也支持直接打开已有抠像工程，此时浏览器可能尚未请求模型状态。
+    _cutout_seed()
     ready = _cutout_model_ready()
     try:
         data_dir = ((_eng(eng, 'concat_version', {}, 30).get('json') or {}).get('dirs') or {}).get('data') or ''
@@ -5620,6 +5656,8 @@ def _cutout_link(eng):
                 shutil.copy2(_cutout_model_file(), os.path.join(eng_dir, CUTOUT_MODEL['file']))
                 return True
             os.rmdir(eng_dir)
+        # 无桌面环境的新容器里，concat_version 返回的目录还未创建。
+        os.makedirs(data_dir, exist_ok=True)
         os.symlink(mine, eng_dir)
         return True
     except Exception as e:
@@ -5698,11 +5736,27 @@ def _cutout_state():
     return task
 
 
+WHISPER_BUNDLED = '/opt/whisper-models'
+
+
+def _whisper_local_model(size):
+    """优先用用户放入的完整模型。旧容器复制中断时直接读镜像，避免混用两份文件。"""
+    for root in (os.path.join(STATE_DIR, 'whisper-models'), WHISPER_BUNDLED):
+        path = os.path.join(root, 'faster-whisper-' + size)
+        def present(name):
+            f = os.path.join(path, name)
+            return os.path.isfile(f) and os.path.getsize(f) > 0
+        try:
+            if (all(present(f) for f in ('model.bin', 'config.json', 'tokenizer.json'))
+                    and (present('vocabulary.txt') or present('vocabulary.json'))):
+                return path
+        except OSError:
+            continue
+    return None
+
+
 def _whisper_models():
-    """本地已就绪的语音模型规格：预置的 base 一定在，其余要用过一次才有。"""
-    root = os.path.join(STATE_DIR, 'whisper-models')
-    return [{'size': s, 'ready': os.path.isfile(os.path.join(root, 'faster-whisper-' + s, 'model.bin'))}
-            for s in ('base', 'tiny', 'small')]
+    return [{'size': s, 'ready': bool(_whisper_local_model(s))} for s in ('base', 'tiny', 'small')]
 
 
 @app.route('/api/editor/models')
@@ -5717,6 +5771,7 @@ def api_editor_cutout_status():
 
 @app.route('/api/editor/cutout/prepare', methods=['POST'])
 def api_editor_cutout_prepare():
+    _cutout_seed()
     if not _cutout_model_ready():
         with cutout_lk:
             busy = CUTOUT_TASK['state'] == 'downloading'
@@ -6112,13 +6167,12 @@ def _transcribe_worker(src_path, window_start, window_dur, model_size, language,
         with trtask_lk:
             TRTASK['phase'] = 'transcribe'
         from faster_whisper import WhisperModel
-        model_dir = os.path.join(STATE_DIR, 'whisper-models')
-        os.makedirs(model_dir, exist_ok=True)
-        # 预置的 base 是现成的目录；其余规格走 huggingface_hub（端点见文件头的 HF_ENDPOINT）
-        local_model = os.path.join(model_dir, 'faster-whisper-' + model_size)
-        if os.path.isfile(os.path.join(local_model, 'model.bin')):
+        local_model = _whisper_local_model(model_size)
+        if local_model:
             model = WhisperModel(local_model, device='cpu', compute_type='int8')
         else:
+            model_dir = os.path.join(STATE_DIR, 'whisper-models')
+            os.makedirs(model_dir, exist_ok=True)
             try:
                 model = WhisperModel(model_size, device='cpu', compute_type='int8',
                                      download_root=model_dir)

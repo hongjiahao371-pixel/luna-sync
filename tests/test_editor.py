@@ -747,6 +747,11 @@ class EditorApiContractTests(unittest.TestCase):
     def _media_facts(self, frames_by_path):
         self._orig.setdefault('_video_facts', self.wa._video_facts)     # 一个用例里会换几次样本：原函数只记第一次
         self.wa._video_facts = lambda path: frames_by_path[path]
+        self._stream_facts({})            # 没给画面流时长的样本一律当成「容器没写」：不去跑真的 ffprobe
+
+    def _stream_facts(self, facts_by_path):
+        self._orig.setdefault('_video_stream_facts', getattr(self.wa, '_video_stream_facts', None))
+        self.wa._video_stream_facts = lambda path: facts_by_path.get(path, (0.0, 0, 0.0))
 
     def test_low_fps_media_is_trimmed_to_its_last_visible_frame(self):
         """引擎只把素材最后一帧画到「最后一帧时间点 + 1/时间线帧率」，低帧率素材末尾导出时是黑帧
@@ -773,7 +778,7 @@ class EditorApiContractTests(unittest.TestCase):
             num, den = [int(x) for x in fps.split('/')]
             self.assertEqual(vis((num / den, 0), duration), duration, fps)
 
-        # 帧数不明 / 帧数与时长对不上（多半是可变帧率）/ 画面后面还接着更长的音轨：不动
+        # 帧数不明 / 帧数与时长对不上（多半是可变帧率）/ 容器比画面长、但画面流没写时长（认不出是不是音轨拖在后面）：不动
         self._media_facts({clip: (2.0, 0)})
         self.assertEqual(vis((10.0, 0), 2.0), 2.0)
         self._media_facts({clip: (2.0, 12)})
@@ -817,6 +822,80 @@ class EditorApiContractTests(unittest.TestCase):
         self.client.post('/api/editor/cmd', json={'op': 'addMedia', 'item': {'path': 'low-fps.mp4'}})
         self.assertEqual(sent()['duration'], 2.0)
 
+    def test_audio_slightly_outlasting_picture_is_trimmed_to_the_last_visible_frame(self):
+        """音轨比画面长的素材：多出来的那点时间没有画面，长出半个输出帧以上就是黑帧——排在最后是成片末尾的黑帧，
+        夹在两段中间是切换处闪一帧黑（2026-12-26 ARM 实测）。画面流写明了时长、从 0 秒开始、和帧数对得上、
+        音轨只长一点点时，时长同样收到最后一个画得出来的输出帧；长出不到半个输出帧的没有黑帧，不动。"""
+        wa = self.wa
+        clip = os.path.join(wa.DLDIR, 'av.mp4')
+        with open(clip, 'wb') as f:
+            f.write(b'x')
+
+        def vis(frames, duration, fps, stream):      # (容器时长, 帧数) 和 (画面流时长, 帧数, 起始时间) 两份样本
+            self._media_facts({clip: (duration, frames)})
+            self._stream_facts({clip: stream})
+            return wa._edit_visible_duration(clip, duration, fps, 30.0)
+
+        self.assertAlmostEqual(vis(180, 7.528435, 24.0, (7.5, 180, 0.0)) * 30, 225, places=6)   # 实测那一支：画面 7.5 秒、音轨 7.528 秒
+        self.assertAlmostEqual(vis(30, 1.017, 30.0, (1.0, 30, 0.0)) * 30, 30, places=6)           # 30fps：多 17 毫秒（过半个输出帧）→ 黑帧，收
+        self.assertAlmostEqual(vis(30, 1.032, 30.0, (1.0, 30, 0.0)) * 30, 30, places=6)           # ARM 标定样本：多 32 毫秒，不收时末尾一帧黑
+        self.assertAlmostEqual(vis(60, 1.06, 60.0, (1.0, 60, 0.0)) * 30, 31, places=6)           # 60fps：最后一帧本来能画到 1 + 1/30 秒，多 60 毫秒才出黑帧
+        # 多出来不到半个输出帧：引擎不会多画一帧，没有黑帧，时长不动（ARM 标定：多 10.7 毫秒，导出 120 帧、末帧不是黑）
+        self.assertEqual(vis(30, 1.005, 30.0, (1.0, 30, 0.0)), 1.005)
+        self.assertEqual(vis(30, 1.010667, 30.0, (1.0, 30, 0.0)), 1.010667)
+        self.assertEqual(vis(60, 1.0217, 60.0, (1.0, 60, 0.0)), 1.0217)
+        # 应用自己导出的成片再拖回时间轴：容器时长只比「帧数÷帧率」多零点几微秒，不动
+        self.assertEqual(vis(872, 29.066667, 30.0, (29.066667, 872, 0.0)), 29.066667)
+        self.assertEqual(vis(180, 7.9, 24.0, (7.5, 180, 0.0)), 7.9)                             # 音轨长得多的：是素材本来的样子，不动
+        # 画面流没写时长 / 帧数对不上 / 和按帧数算出来的长度对不上（多半可变帧率）/ 不是从 0 秒开始：不动
+        for stream in ((0.0, 0, 0.0), (7.5, 179, 0.0), (7.2, 180, 0.0), (7.6, 180, 0.0), (7.5, 180, 0.033)):
+            self.assertEqual(vis(180, 7.528435, 24.0, stream), 7.528435, stream)
+
+    def test_add_media_sends_the_trimmed_duration_for_audio_outlasting_picture(self):
+        wa = self.wa
+        eng = self._attach(_doc([]))
+        clip = os.path.join(wa.DLDIR, 'av.mp4')
+        with open(clip, 'wb') as f:
+            f.write(b'x')
+        probe = {'duration': 7.528435, 'kind': 'video', 'audio': {'codec': 'aac'},
+                 'video': {'codec': 'h264', 'width': 640, 'height': 360, 'frameRateFraction': '24/1'}}
+        inner = eng.tool
+
+        def tool(name, args=None, timeout=120):
+            if name == 'media_probe':
+                eng.calls.append((name, copy.deepcopy(args)))
+                return {'text': '', 'json': copy.deepcopy(probe), 'isError': False}
+            r = inner(name, args, timeout)
+            if name == 'edit_apply':
+                r['json'] = {'createdId': 'm-new'}
+            return r
+        eng.tool = tool
+        self._media_facts({clip: (7.528435, 180)})
+        self._stream_facts({clip: (7.5, 180, 0.0)})
+        resp = self.client.post('/api/editor/cmd', json={'op': 'addMedia', 'item': {'path': 'av.mp4'}})
+        self.assertEqual(resp.status_code, 200, resp.get_json())
+        item = [a for name, a in eng.calls if name == 'edit_apply'][-1]['command']['item']
+        self.assertAlmostEqual(item['duration'] * 30, 225, places=6)
+
+    def test_offline_cutout_creates_engine_data_dir_before_first_status_query(self):
+        from pathlib import Path
+        from unittest import mock
+        import hashlib
+        with tempfile.TemporaryDirectory() as root:
+            data = Path(root, 'empty-home/.local/share/app.concat')
+            image = Path(root, 'model.onnx')
+            image.write_bytes(b'fake model')
+            info = {'json': {'dirs': {'data': str(data)}}}
+            meta = {'size': image.stat().st_size, 'sha256': hashlib.sha256(image.read_bytes()).hexdigest()}
+            with mock.patch.object(self.wa, 'STATE_DIR', root), \
+                    mock.patch.object(self.wa, 'CUTOUT_BUNDLED', str(image)), \
+                    mock.patch.dict(self.wa.CUTOUT_MODEL, meta), \
+                    mock.patch.object(self.wa, '_eng', return_value=info):
+                self.assertTrue(self.wa._cutout_link(None))
+                linked = data / 'cutout-models' / self.wa.CUTOUT_MODEL['file']
+                self.assertEqual(linked.read_bytes(), image.read_bytes())
+                self.assertTrue(self.wa._cutout_link(None))
+
     def test_cutout_cannot_be_enabled_without_model(self):
         self._attach(_doc([_clip('c1', 'video', 0, 4)]))
         resp = self.client.post('/api/editor/cutout', json={'clipId': 'c1', 'on': True})
@@ -837,6 +916,43 @@ class EditorApiContractTests(unittest.TestCase):
             f.write(b'x')
         self.addCleanup(lambda: os.path.exists(src) and os.remove(src))
         return [{'id': 'm1', 'kind': 'video', 'name': 'a.mp4', 'path': src, 'hasAudio': has_audio}]
+
+    def test_whisper_falls_back_to_image_without_overwriting_partial_state(self):
+        from pathlib import Path
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as root, \
+                mock.patch.object(self.wa, 'STATE_DIR', root), \
+                mock.patch.object(self.wa, 'WHISPER_BUNDLED', os.path.join(root, 'image')):
+            saved = Path(root, 'whisper-models/faster-whisper-base')
+            bundled = Path(root, 'image/faster-whisper-base')
+            saved.mkdir(parents=True)
+            (saved / 'model.bin').write_bytes(b'user')
+            self.assertFalse(self.wa._whisper_models()[0]['ready'])
+            bundled.mkdir(parents=True)
+            for name in ('model.bin', 'config.json', 'tokenizer.json', 'vocabulary.txt'):
+                (bundled / name).write_bytes(b'image')
+            self.assertEqual(self.wa._whisper_local_model('base'), str(bundled))
+            self.assertTrue(self.wa._whisper_models()[0]['ready'])
+            self.assertIsNone(self.wa._whisper_local_model('small'))
+            for name in ('config.json', 'tokenizer.json', 'vocabulary.json'):
+                (saved / name).write_bytes(b'user')
+            self.assertEqual(self.wa._whisper_local_model('base'), str(saved))
+            self.assertEqual((saved / 'model.bin').read_bytes(), b'user')
+
+    def test_editor_shows_only_installed_speech_features(self):
+        from unittest import mock
+        with mock.patch.object(self.wa, 'find_spec', return_value=None):
+            page = self.client.get('/').get_data(as_text=True)
+            self.assertRegex(page, r'<button id="edAutoCaptionSel"[^>]* disabled>')
+            self.assertNotIn('id="edWhisperModel"', page)
+            self.assertIn('id="edCaptionsAdd"', page)
+        for ready, label in [(True, 'base（已就绪）'), (False, 'base（首次需下载）')]:
+            models = [{'size': 'base', 'ready': ready}]
+            with mock.patch.object(self.wa, 'find_spec', return_value=object()), \
+                    mock.patch.object(self.wa, '_whisper_models', return_value=models):
+                page = self.client.get('/').get_data(as_text=True)
+                self.assertIn('<option value="base">' + label + '</option>', page)
+                self.assertNotRegex(page, r'<button id="edAutoCaptionSel"[^>]* disabled>')
 
     def test_transcribe_checks_clip_and_audio(self):
         self._attach(_doc([_clip('c1', 'video', 0, 4, mediaId='m1')], media=self._media()))

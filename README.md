@@ -15,6 +15,7 @@ Luna Sync 是一个相机媒体同步工具。它可以连接相机 Wi-Fi，浏�
 - **本地媒体库**：独立的「本地已下载」视图，网格墙直观展示已下载的照片与视频，支持照片/视频分类筛选、关键词搜索、网格/表格两种展示形态
 - **视频缩略图**：自动用 ffmpeg 抽取视频首秒画面生成缩略图，网格中直接预览视频内容
 - **一键清理预览缓存**：可清空缩略图与转码预览缓存（不影响已下载文件，下次查看自动重新生成）
+- **剪辑工作台（Linux Docker）** 支持时间轴剪辑、标题和字幕字体选择、离线 AI 字幕、人像抠像、预览与视频导出
 - Docker Compose 部署
 
 ## Linux / NAS 环境要求
@@ -112,6 +113,55 @@ docker pull ghcr.io/hongjiahao371-pixel/luna-sync:latest
 
 仓库的 `main` 分支和 `v*` 标签更新后，会通过 GitHub Actions 自动发布 amd64
 和 arm64 镜像。
+
+## Docker 剪辑工作台
+
+Docker Hub 和 GHCR 的 Linux 镜像（amd64、arm64）内置
+[Concat 0.2.9](https://github.com/jub0t/Concat/releases/tag/v0.2.9)、中文字体和 Mesa 软件渲染驱动。
+打开「剪辑工作台」新建工程，添加标题后即可在字体下拉框中选择霞鹜文楷、思源黑体等字体。
+常规剪辑、预览和导出可以离线使用。没有独立显卡的设备也能导出，速度取决于 CPU 性能。
+
+### 离线字幕和人像抠像
+
+- 选择带人声的视频片段，模型选 `base`，点击「AI 语音转字幕」。镜像内置 faster-whisper 和多语言
+  Whisper base，直接在本机 CPU 上转写。字幕会添加到时间轴，可继续编辑。
+- 选择视频片段后点击「AI 抠像」。内置的 RobustVideoMatting 模型会在导出时去掉人物背景，
+  预览仍显示原画面。第一次使用时，
+  应用会把约 15 MB 的模型写入状态目录，请确保 `/state` 可写。
+- 以上两项无需云端 API 密钥，断网也能使用。可选的 `tiny`、`small` 语音模型首次使用需要联网下载，
+  缓存放在状态目录的 `whisper-models/` 中。默认下载端点为 `https://hf-mirror.com`，可以用
+  环境变量 `HF_ENDPOINT` 更改。媒体库的 AI 语义搜索需要单独配置服务。
+
+### 从旧镜像升级
+
+旧容器需要用新镜像重建。使用仓库提供的 Docker Hub 配置时，在原部署目录执行以下命令，
+保留已有的 `config.json`、`downloads/` 和 `state/` 挂载。
+
+```bash
+docker compose -f docker-compose.hub.yml pull
+docker compose -f docker-compose.hub.yml up -d
+```
+
+使用 GHCR 时，在自己的 Compose 文件中指定 `ghcr.io/hongjiahao371-pixel/luna-sync:latest`，
+再用该文件执行相同的 `pull` 和 `up -d` 操作。升级后如果仍提示缺少引擎或字幕按钮不可用，
+请确认容器已重建，且没有用旧版文件覆盖容器的 `/app` 或 `/opt` 目录。
+
+### 从源码构建和验证
+
+请使用支持 BuildKit 的 Docker（Dockerfile 1.6+）。除基础镜像和系统软件源外，构建机需要能访问
+GitHub Releases、PyPI 和 Hugging Face。构建会校验引擎、Python 依赖和模型的 SHA-256。
+如果需要从兼容镜像下载 Whisper 权重，可在构建时传入
+`--build-arg WHISPER_MODEL_ORIGIN=https://hf-mirror.com`，文件校验保持不变。
+
+在源码目录中可运行以下离线测试。第一项测试在临时容器中预览中文标题，切换字体，导出并解码
+H.264 短片，逐帧检查多段视频的衔接。
+第二项测试用合成语音生成字幕、运行抠像模型并检查导出后的背景色。两项测试都无需挂载自己的素材或配置。
+
+```bash
+docker build -t luna-sync:editor-test .
+docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_editor_smoke.py
+docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_ai_smoke.py
+```
 
 ## 项目结构
 

@@ -86,6 +86,35 @@ class TemplateIntegrityTests(unittest.TestCase):
             for href in re.findall(r'<a class="%s" href="([^"]+)"' % cls, html):
                 self.assertEqual(href, path)
 
+    def test_login_form_is_shown_only_after_its_mode_is_known(self):
+        # 全新安装点「同意并继续」之后，表单原来先按「登录」显示、等 auth-state 回来才变成「设置密码」
+        # （2026-12-26 ARM 实测：请求往返的这一小会儿看得到「登录」，远程访问时更久）。
+        # 现在先按页面加载时拿到的 auth-state 显示；还没拿到就等取回来再显示。
+        html = _read('login.html')
+        found = re.search(r'function showForm\(\)\{[\s\S]*?\n\}\n', html)
+        self.assertIsNotNone(found, 'login.html 里找不到 showForm')
+        code = re.sub(r'//[^\n]*', '', found.group(0))          # 只看代码，注释里写的不算
+        self.assertIn("if(AUTH){setMode(AUTH);apply();box.style.display='block'}", code)
+        self.assertEqual(code.count("box.style.display='block'"), 2,
+                         '表单只在这两处显示：按已知状态显示的那一处，和等 auth-state 回来（或超时）之后的那一处')
+        self.assertRegex(code, r"reveal=function\(\)\{if\(shown\)return;shown=true;box\.style\.display='block'\}",
+                         '取到 auth-state 之后才显示表单，而且只显示一次')
+        self.assertLess(code.index('setMode(AUTH)'), code.index("box.style.display='block'"))
+        self.assertIn('setTimeout(reveal,1500)', code, 'auth-state 迟迟不回来时也要把表单显示出来')
+        self.assertIn("fetch('/api/auth-state').then(function(r){return r.json()})"
+                      ".then(function(d){setMode(d);apply()}).catch(function(){apply()}).then(reveal)", code)
+        self.assertRegex(html, r"fetch\('/api/auth-state'\)\.then\(function\(r\)\{return r\.json\(\)\}\)\.then\(function\(d\)\{\n  AUTH=d;",
+                         '页面加载时拿到的那份 auth-state 要记下来')
+        self.assertNotRegex(html, r"var box=document\.getElementById\('formBox'\);box\.style\.display='block'",
+                            '不能一进 showForm 就把表单显示出来')
+
+    def test_login_subtitle_follows_the_mode_when_language_changes(self):
+        # 「设置密码」那一种的副标题是提示语（「设置 Web 访问密码以开始使用」）。原来只在定下模式时写一次，
+        # 切一次语言就被 apply() 换回普通副标题了。
+        code = re.sub(r'//[^\n]*', '', _read('login.html'))
+        self.assertIn("document.getElementById('sub').textContent=MODE==='setup'?t('hint'):t('sub');", code)
+        self.assertNotIn("if(MODE==='setup'){document.getElementById('sub').textContent=t('hint')}", code)
+
 class I18nKeyTests(unittest.TestCase):
     """主界面的文案靠 tr('键') 查 TEXT.zh / TEXT.en 两张表。键不存在时 tr() 直接把键名当文字显示。
 
