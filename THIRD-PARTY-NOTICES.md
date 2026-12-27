@@ -10,7 +10,7 @@ files distributed under their own licenses; see each project page for the full l
 | 组件 / Component | 版本 / Version | 用途 / Purpose | 许可证 / License | 来源 / Source |
 | --- | --- | --- | --- | --- |
 | FFmpeg | 6.1.1（Ubuntu 24.04 软件包，`--enable-gpl` 构建） | 缩略图、预览代理、转码、成片封装 / thumbnails, preview proxies, transcoding, muxing | GPL-2.0-or-later | https://ffmpeg.org · 源码 Source: http://archive.ubuntu.com/ubuntu（`ffmpeg` 源码包 / source package） |
-| Concat | 0.2.9 | 剪辑与拼接的渲染引擎（独立进程）/ rendering engine for the Edit Studio and joining studio (separate process) | MPL-2.0 | https://github.com/jub0t/concat |
+| Concat | 0.2.9 | 剪辑与拼接的渲染引擎（独立进程）/ rendering engine for the Edit Studio and joining studio (separate process) | AGPL-3.0-or-later | [对应源码 / Source](https://github.com/jub0t/Concat/tree/v0.2.9) |
 | Concat 自带的运行库 / libraries bundled with Concat | — | libav*（FFmpeg 8）、ggml、onnxruntime 等 / libav* (FFmpeg 8), ggml, onnxruntime, etc. | 随上游发行包，含 LGPL-2.1+ / GPL / MIT 组件 / as shipped upstream: LGPL-2.1+ / GPL / MIT components | https://github.com/jub0t/concat（发行页与源码 / releases and source） |
 | faster-whisper | 1.2.1 | AI 字幕的语音识别 / speech recognition for AI captions | MIT | https://github.com/SYSTRAN/faster-whisper |
 | Whisper `base` 模型（CTranslate2 格式）/ Whisper `base` model (CTranslate2 format) | — | 离线语音识别模型 / offline speech-recognition model | MIT | https://huggingface.co/Systran/faster-whisper-base（权重来自 / weights from https://github.com/openai/whisper，MIT） |
@@ -24,6 +24,12 @@ files distributed under their own licenses; see each project page for the full l
 | huggingface_hub | 0.36.2 | 模型下载 / model download | Apache-2.0 | https://github.com/huggingface/huggingface_hub |
 | tokenizers | 0.22.2 | 分词（配合 faster-whisper）/ tokenization | Apache-2.0 | https://github.com/huggingface/tokenizers |
 | Vulkan Loader、Mesa（lavapipe）/ Vulkan Loader, Mesa (lavapipe) | Ubuntu 24.04 软件包 / packages | 渲染引擎的无显卡软渲染 / software rendering for the engine when no GPU is present | Apache-2.0、MIT | http://archive.ubuntu.com/ubuntu |
+
+Docker 自部署镜像中的 Concat 许可证和第三方声明位于 `/usr/share/doc/concat/`。
+上表涵盖商店版与自部署版，自部署镜像未预装 faster-whisper、Whisper 和人像抠像模型。
+
+The Docker image includes Concat’s license and notices under `/usr/share/doc/concat/`.
+The table covers both editions. The self-hosted image omits faster-whisper and the Whisper and portrait cut-out models.
 
 ### 字体 / Fonts
 

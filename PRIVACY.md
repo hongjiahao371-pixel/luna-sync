@@ -126,9 +126,9 @@ The app is a camera media backup tool for general users. It is not directed at c
 
 ## 10. 第三方组件 / Third-Party Components
 
-应用使用 Flask、Pillow、ffmpeg、Concat 剪辑引擎（MPL-2.0）、faster-whisper / CTranslate2 语音识别（MIT）、RobustVideoMatting 人像抠像模型（GPL-3.0）等开源组件与模型，完整清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。组件受各自开源许可证约束；本应用不会借助这些组件主动将用户信息发送到外部服务。
+应用使用 Flask、Pillow、ffmpeg、Concat 剪辑引擎（AGPL-3.0-or-later）、faster-whisper / CTranslate2 语音识别（MIT）、RobustVideoMatting 人像抠像模型（GPL-3.0）等开源组件与模型，完整清单见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。组件受各自开源许可证约束；本应用不会借助这些组件主动将用户信息发送到外部服务。
 
-The app uses open-source components and models such as Flask, Pillow, ffmpeg, the Concat editing engine (MPL-2.0), faster-whisper / CTranslate2 speech recognition (MIT), and the RobustVideoMatting portrait cut-out model (GPL-3.0); the full list is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Those components are governed by their respective licenses; the app does not use them to actively transmit user information to external services.
+The app uses open-source components and models such as Flask, Pillow, ffmpeg, the Concat editing engine (AGPL-3.0-or-later), faster-whisper / CTranslate2 speech recognition (MIT), and the RobustVideoMatting portrait cut-out model (GPL-3.0); the full list is in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). Those components are governed by their respective licenses; the app does not use them to actively transmit user information to external services.
 
 ## 11. 政策更新 / Policy Updates
 

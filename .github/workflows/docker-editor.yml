@@ -1,0 +1,32 @@
+name: Docker editor smoke test
+
+on:
+  pull_request:
+    paths:
+      - Dockerfile
+      - .dockerignore
+      - entrypoint.sh
+      - app/**
+      - fonts/**
+      - tools/docker_editor_smoke.py
+      - .github/workflows/docker-editor.yml
+
+permissions:
+  contents: read
+
+jobs:
+  editor:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build for the native architecture
+        run: docker build -t luna-sync:editor-test .
+      - name: Open the editor, preview Chinese text and export offline
+        run: docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_editor_smoke.py

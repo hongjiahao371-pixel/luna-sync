@@ -15,6 +15,7 @@ Luna Sync 是一个相机媒体同步工具。它可以连接相机 Wi-Fi，浏�
 - **本地媒体库**：独立的「本地已下载」视图，网格墙直观展示已下载的照片与视频，支持照片/视频分类筛选、关键词搜索、网格/表格两种展示形态
 - **视频缩略图**：自动用 ffmpeg 抽取视频首秒画面生成缩略图，网格中直接预览视频内容
 - **一键清理预览缓存**：可清空缩略图与转码预览缓存（不影响已下载文件，下次查看自动重新生成）
+- **剪辑工作台（Linux Docker）** 支持时间轴剪辑、标题和字幕字体选择、预览与视频导出
 - Docker Compose 部署
 
 ## Linux / NAS 环境要求
@@ -112,6 +113,34 @@ docker pull ghcr.io/hongjiahao371-pixel/luna-sync:latest
 
 仓库的 `main` 分支和 `v*` 标签更新后，会通过 GitHub Actions 自动发布 amd64
 和 arm64 镜像。
+
+## Docker 剪辑工作台
+
+Docker Hub 和 GHCR 的 Linux 镜像（amd64、arm64）内置
+[Concat 0.2.9](https://github.com/jub0t/Concat/releases/tag/v0.2.9)、中文字体和 Mesa 软件渲染驱动。
+打开「剪辑工作台」新建工程，添加标题后即可在字体下拉框中选择霞鹜文楷、思源黑体等字体。
+常规剪辑、预览和导出可以离线使用。没有独立显卡的设备也能导出，速度取决于 CPU 性能。
+自部署镜像未预装 AI 字幕所需的 faster-whisper、语音模型或人像抠像模型。
+
+旧容器需要用新镜像重建。使用仓库提供的 Docker Hub 配置时，在原部署目录执行以下命令，
+保留已有的 `config.json`、`downloads/` 和 `state/` 挂载。
+
+```bash
+docker compose -f docker-compose.hub.yml pull
+docker compose -f docker-compose.hub.yml up -d
+```
+
+使用 GHCR 时，在自己的 Compose 文件中指定 `ghcr.io/hongjiahao371-pixel/luna-sync:latest`，
+再用该文件执行相同的 `pull` 和 `up -d` 操作。若从源码构建，请使用支持 BuildKit 的 Docker
+（Dockerfile 1.6+），并确保构建环境能访问 GitHub Releases。构建会按目标架构下载并校验引擎。
+
+在源码目录中可运行以下离线测试。它会在临时容器中新建工程、预览中文标题、导出并解码 H.264 短片，
+无需挂载自己的素材或配置。
+
+```bash
+docker build -t luna-sync:editor-test .
+docker run --rm --network=none -i --entrypoint python3 luna-sync:editor-test - < tools/docker_editor_smoke.py
+```
 
 ## 项目结构
 
