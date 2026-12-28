@@ -132,6 +132,76 @@ Docker Hub 和 GHCR 的 Linux 镜像（amd64、arm64）内置
   缓存放在状态目录的 `whisper-models/` 中。默认下载端点为 `https://hf-mirror.com`，可以用
   环境变量 `HF_ENDPOINT` 更改。媒体库的 AI 语义搜索需要单独配置服务。
 
+### 绿联 DH4300 Plus 可选 GPU 加速
+
+**默认关闭。** 仅在绿联 DH4300 Plus 的 ARM64 Docker 版上验证过，使用 Mali-G610 和 g24p0 驱动。
+剪辑工作台通过 Vulkan 加速画面合成，H.264 仍由 CPU 编码。其他机型、其他驱动和商店包请沿用原配置。
+加速配置只读挂载驱动库和容器专用的 Vulkan 描述文件，无需修改 NAS 系统驱动。
+
+**1. 准备文件和镜像**
+
+在 NAS 的原部署目录操作，保留原来的 Compose 项目名、`config.json`、`downloads/` 和 `state/`。
+使用 Docker Compose v2 或更高版本。已有完整仓库的用户可以直接运行下面的检查。
+只下载过 Compose 文件的用户需要按相对路径补齐这三个文件。
+
+- [docker-compose.mali-g610.yml](docker-compose.mali-g610.yml)
+- [docker/mali-g610.json](docker/mali-g610.json)
+- [tools/docker_editor_smoke.py](tools/docker_editor_smoke.py)
+
+```bash
+ls -l /dev/mali0 /usr/lib/aarch64-linux-gnu/libmali-valhall-g610-g24p0-x11-wayland-gbm.so
+docker compose version
+```
+
+如果设备或驱动文件缺失，请保留原配置。下文以仓库的 Docker Hub 部署为例，需要本地已有内置剪辑引擎的
+`jvsheng/luna-sync:latest`。首次安装可先执行 `docker compose -f docker-compose.hub.yml pull luna-sync`。
+自测和启用均指定 `--pull never`，避免在两步之间自动更换镜像。
+
+使用 GHCR 或本地构建时，将下列命令中的 `docker-compose.hub.yml` 换成原部署文件，服务名需为
+`luna-sync`。先将 `LUNA_MALI_TEST_IMAGE` 设为该服务实际使用的镜像，例如
+`export LUNA_MALI_TEST_IMAGE=ghcr.io/hongjiahao371-pixel/luna-sync:latest`。
+此变量只控制自测容器。
+
+**2. 先做离线自测**
+
+测试容器只使用合成素材，不访问网络或已有工程，无需停止正在运行的服务。
+
+```bash
+docker compose -f docker-compose.hub.yml -f docker-compose.mali-g610.yml \
+  run --rm -T --no-deps --pull never mali-test < tools/docker_editor_smoke.py
+```
+
+命令成功退出且显示 `Mali-G610 Vulkan compositing OK`，表示两次导出均使用 GPU 合成。
+首次运行若遇到 `ffprobe` 或 `concat mcp timeout` 超时，请等磁盘负载降低后重试。
+如仍失败或合成回退到 CPU，请保留原配置。不要直接挂入系统的 `mali.json`。
+实测固件中的该文件声明 Vulkan 1.0.5，直接使用会导致导出退出。附带的文件与实测驱动报告的 1.3.276 匹配。
+
+**3. 启用并确认**
+
+等当前任务结束后重建服务。此后更新时也要带上第二个 Compose 文件，固件或镜像升级后重新自测。
+
+```bash
+docker compose -f docker-compose.hub.yml -f docker-compose.mali-g610.yml \
+  up -d --no-build --pull never luna-sync
+```
+
+在工作台导出一段视频，再查看这次导出的日志。如果自定义了状态目录，请替换下面的 `./state`。
+
+```bash
+grep 'export: drawing on' ./state/editor/engine.log | tail -1
+```
+
+看到 `export: drawing on Mali-G610` 即已启用。若显示 `llvmpipe`，画面仍由 CPU 合成。
+另一个日志项 `encoding with libopenh264 (software)` 表示 H.264 编码使用 CPU，属于正常现象。
+
+**4. 关闭加速**
+
+去掉附加文件，用原配置重建服务即可。无需删除素材或状态目录。
+
+```bash
+docker compose -f docker-compose.hub.yml up -d --no-build --pull never --force-recreate luna-sync
+```
+
 ### 从旧镜像升级
 
 旧容器需要用新镜像重建。使用仓库提供的 Docker Hub 配置时，在原部署目录执行以下命令，

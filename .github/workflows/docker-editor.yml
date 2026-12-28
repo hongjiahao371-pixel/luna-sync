@@ -8,6 +8,7 @@ on:
       - entrypoint.sh
       - app/**
       - docker/**
+      - docker-compose*.yml
       - fonts/**
       - tools/docker_editor_smoke.py
       - tools/docker_ai_smoke.py
@@ -28,6 +29,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Validate the optional Mali overlay with both Docker deployments
+        run: |
+          for base in docker-compose.yml docker-compose.hub.yml; do
+            docker compose -f "$base" -f docker-compose.mali-g610.yml --profile mali-test config --quiet
+          done
       - name: Build for the native architecture
         run: docker build -t luna-sync:editor-test .
       - name: Open the editor, preview Chinese text and export offline

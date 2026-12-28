@@ -11,6 +11,19 @@ import time
 from PIL import Image
 
 
+def check_mali_export(log_path, offset):
+    """只检查本次导出追加的日志，不能让前一次的 GPU 记录掩盖软件回退。"""
+    with log_path.open('rb') as stream:
+        stream.seek(offset)
+        lines = stream.read().decode(errors='replace').splitlines()
+    draws = [line for line in lines if 'export: drawing on' in line]
+    if not draws or not all('Mali-G610 (IntegratedGpu, Vulkan)' in line for line in draws):
+        raise RuntimeError(f'未确认本次导出使用 Mali-G610，请保留原配置。{draws}')
+    for line in lines:
+        if 'export: drawing on' in line or 'export: encoding with' in line:
+            print(line)
+
+
 def smoke(root):
     config = root / 'config.json'
     config.write_text(json.dumps({'camera_host': '192.0.2.1', 'wifi_backend': 'none',
@@ -19,6 +32,9 @@ def smoke(root):
     import web_app
 
     client = web_app.app.test_client()
+    require_mali = os.environ.get('LUNA_REQUIRE_MALI') == '1'
+    # NAS 第一次从机械盘加载 FFmpeg 动态库时可能超过半分钟。
+    media_timeout = 120 if require_mali else 30
 
     def api(path, data=None):
         response = client.get(path) if data is None else client.post(path, json=data)
@@ -28,6 +44,9 @@ def smoke(root):
         return result
 
     def export():
+        if require_mali:
+            log_path = Path(web_app.EDITOR_ROOT, 'engine.log')
+            offset = log_path.stat().st_size if log_path.exists() else 0
         api('/api/editor/export', {'codec': 'h264', 'height': 240})
         deadline = time.monotonic() + 120
         while (status := api('/api/editor/export/status'))['running']:
@@ -35,6 +54,8 @@ def smoke(root):
                 raise TimeoutError(status)
             time.sleep(0.5)
         assert status['phase'] == 'done', status
+        if require_mali:
+            check_mali_export(log_path, offset)
         return Path(web_app.DLDIR) / status['output']
 
     password = secrets.token_hex(16)
@@ -77,10 +98,10 @@ def smoke(root):
         output = export()
         codec = subprocess.check_output(['ffprobe', '-v', 'error', '-select_streams', 'v:0',
                                          '-show_entries', 'stream=codec_name', '-of', 'csv=p=0',
-                                         str(output)], text=True, timeout=30).strip()
+                                         str(output)], text=True, timeout=media_timeout).strip()
         assert codec == 'h264', codec
         frame = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output), '-frames:v', '1',
-                                         '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], timeout=30)
+                                         '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], timeout=media_timeout)
         assert frame and max(frame) - min(frame) > 128, 'empty exported title'
         print(f'Preview and H.264 export OK ({output.stat().st_size} bytes)')
         # 音轨多出 32、54 和 11 ms。前两段须收短到最后一个画面，最后一段保留原时长。
@@ -90,7 +111,7 @@ def smoke(root):
             path = Path(web_app.DLDIR) / f'{color}.mp4'
             subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', f'color={color}:s=320x180:r=30:d=2',
                             '-f', 'lavfi', '-i', f'anullsrc=r=48000:cl=mono:d={duration}',
-                            '-c:v', 'libx264', '-c:a', 'aac', str(path)], check=True, timeout=30)
+                            '-c:v', 'libx264', '-c:a', 'aac', str(path)], check=True, timeout=media_timeout)
             media.append(path.name)
         view = api('/api/editor/cmd', {'op': 'importClips', 'paths': media})
         spans = [c['duration'] for c in view['clips'] if c['kind'] == 'video']
@@ -98,13 +119,15 @@ def smoke(root):
         # 每帧缩成一个平均色块，检查切点两侧和片尾，黑帧、错帧都会使测试失败。
         pixels = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(export()),
                                           '-vf', 'scale=1:1:flags=area', '-pix_fmt', 'rgb24',
-                                          '-f', 'rawvideo', '-'], timeout=60)
+                                          '-f', 'rawvideo', '-'], timeout=max(60, media_timeout))
         frames = list(zip(pixels[::3], pixels[1::3], pixels[2::3]))
         assert len(frames) == 180, len(frames)
         assert all(min(f) > 180 for f in frames[:60])
         assert all(min(f[:2]) > 180 and f[2] < 50 for f in frames[60:120])
         assert all(f[0] < 50 and min(f[1:]) > 180 for f in frames[120:])
         print('180 frames, two clean cuts and no black frames')
+        if require_mali:
+            print('Mali-G610 Vulkan compositing OK')
     except Exception:
         print(web_app._engine_error_tail())
         raise
